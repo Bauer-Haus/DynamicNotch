@@ -17,6 +17,9 @@ struct NotchShape: Shape {
     private var bottomTravel: BottomTravel?
     /// Counts up by one per trip, animated.
     private var bottomProgress: CGFloat
+    /// The floating island: every corner rounded by `bottomCornerRadius` (a capsule when that
+    /// is half the height), nothing meeting the top edge.
+    private var island: Bool
 
     /// The bottom edge going from `from` to `to` pt below the top as `bottomProgress` goes from
     /// `start` to `start + 1`, then staying at `to` until the travel is cleared.
@@ -30,12 +33,14 @@ struct NotchShape: Shape {
         topCornerRadius: CGFloat? = nil,
         bottomCornerRadius: CGFloat? = nil,
         bottomTravel: BottomTravel? = nil,
-        bottomProgress: CGFloat = 0
+        bottomProgress: CGFloat = 0,
+        island: Bool = false
     ) {
         self.topCornerRadius = topCornerRadius ?? 6
         self.bottomCornerRadius = bottomCornerRadius ?? 14
         self.bottomTravel = bottomTravel
         self.bottomProgress = bottomProgress
+        self.island = island
     }
 
     var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, CGFloat> {
@@ -59,6 +64,12 @@ struct NotchShape: Shape {
     func path(in rect: CGRect) -> Path {
         let limit = Self.bottomLimit(bottomTravel, progress: bottomProgress) ?? rect.height
         let rect = CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: min(rect.height, limit))
+
+        if island {
+            let radius = min(bottomCornerRadius, rect.height / 2, rect.width / 2)
+            return RoundedRectangle(cornerRadius: max(0, radius), style: .continuous).path(in: rect)
+        }
+
         var path = Path()
 
         path.move(

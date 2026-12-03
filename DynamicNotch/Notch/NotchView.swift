@@ -30,6 +30,7 @@ struct NotchView: View {
     @Default(.closeGestureEnabled) var closeGestureEnabled
     @Default(.mediaSwipeGestures) var mediaSwipeGestures
     @Default(.closedWaveformStillUntilHovered) var closedWaveformStillUntilHovered
+    @Default(.islandHidesWhenIdle) var islandHidesWhenIdle
     /// One track change per swipe, however far it goes.
     @State private var mediaSwipeHandled = false
     /// The open island's height, measured, so a close can start its bottom from there.
@@ -53,21 +54,69 @@ struct NotchView: View {
     private let extendedHoverPadding: CGFloat = 30
     private let zeroHeightHoverPadding: CGFloat = 10
 
+    /// A floating island (displays without a notch) rather than a notch from the top edge.
+    private var isIsland: Bool { vm.style == .island }
+
     private var topCornerRadius: CGFloat {
-        vm.notchState == .open
+        if isIsland { return 0 }
+        return vm.notchState == .open
                 ? cornerRadiusInsets.opened.top
                 : cornerRadiusInsets.closed.top
+    }
+
+    private var bottomCornerRadius: CGFloat {
+        if isIsland {
+            // Closed: a capsule.
+            return vm.notchState == .open ? IslandSizes.openCornerRadius : IslandSizes.closedHeight / 2
+        }
+        return vm.notchState == .open
+            ? cornerRadiusInsets.opened.bottom
+            : cornerRadiusInsets.closed.bottom
     }
 
     private var currentNotchShape: NotchShape {
         NotchShape(
             topCornerRadius: topCornerRadius,
-            bottomCornerRadius: vm.notchState == .open
-                ? cornerRadiusInsets.opened.bottom
-                : cornerRadiusInsets.closed.bottom,
+            bottomCornerRadius: bottomCornerRadius,
             bottomTravel: vm.notchState == .closed ? closeBottomTravel : nil,
-            bottomProgress: closeBottomProgress
+            bottomProgress: closeBottomProgress,
+            island: isIsland
         )
+    }
+
+    /// Side padding of the notch's content: room for the top corners when open, the bottom
+    /// corners when closed. The island has no top corners, and the closed pill's cover and
+    /// waveform sit close to its ends like Apple's.
+    private var horizontalInset: CGFloat {
+        if isIsland {
+            return vm.notchState == .open ? 0 : IslandSizes.closedSideInset
+        }
+        return vm.notchState == .open
+            ? cornerRadiusInsets.opened.top
+            : cornerRadiusInsets.closed.bottom
+    }
+
+    /// Spacing between the closed player's cover, middle and waveform.
+    private static let closedPlayerSpacing: CGFloat = 8
+
+    /// Width between the closed cover and waveform: the camera notch, or on the island enough
+    /// to make Apple's 133 pt pill.
+    private var closedPlayerMiddleWidth: CGFloat {
+        if isIsland {
+            return max(0, IslandSizes.playerWidth - 2 * IslandSizes.closedSideInset
+                - 2 * visualizerWidth - 2 * Self.closedPlayerSpacing)
+        }
+        return vm.closedNotchSize.width + -cornerRadiusInsets.closed.top
+    }
+
+    /// The closed island leaves the screen in a full-screen app, and (if set) while nothing
+    /// is playing: there's no camera on an external display for an empty pill to hide.
+    private var islandHidden: Bool {
+        guard isIsland, vm.notchState == .closed else { return false }
+        if vm.effectiveClosedNotchHeight == 0 { return true }
+        let hasMusic = (musicManager.isPlaying || !musicManager.isPlayerIdle)
+            && coordinator.musicLiveActivityEnabled
+        return islandHidesWhenIdle && !hasMusic
     }
 
     /// The closed notch shows the cover and waveform: music is playing (or just paused), and
@@ -112,12 +161,7 @@ struct NotchView: View {
             VStack(spacing: 0) {
                 let mainLayout = NotchLayout()
                     .frame(alignment: .top)
-                    .padding(
-                        .horizontal,
-                        vm.notchState == .open
-                        ? cornerRadiusInsets.opened.top
-                        : cornerRadiusInsets.closed.bottom
-                    )
+                    .padding(.horizontal, horizontalInset)
                     // Open: the margins of Apple's MacBook island.
                     .padding(.horizontal, vm.notchState == .open ? OpenPlayer.sideInset : 0)
                     .padding(.bottom, vm.notchState == .open ? OpenPlayer.bottomInset : 0)
@@ -127,10 +171,13 @@ struct NotchView: View {
                         if vm.notchState == .open { openIslandHeight = height }
                     }
                     .overlay(alignment: .top) {
-                        Rectangle()
-                            .fill(.black)
-                            .frame(height: 1)
-                            .padding(.horizontal, topCornerRadius)
+                        // Seals the notch to the top edge; the island doesn't touch it.
+                        if !isIsland {
+                            Rectangle()
+                                .fill(.black)
+                                .frame(height: 1)
+                                .padding(.horizontal, topCornerRadius)
+                        }
                     }
                     // Open: the iPhone's faint shadow, fitted to its screenshots (darkens the
                     // background ~40% at the edge, fading out by ~40 pt). Closed: a small hover shadow.
@@ -154,6 +201,10 @@ struct NotchView: View {
                         height: vm.notchState == .open ? vm.notchSize.height : nil,
                         alignment: .top
                     )
+                    // The island floats a few points below the top edge. Inside the hover area,
+                    // so pushing the pointer to the top of the screen still reaches it.
+                    .padding(.top, isIsland ? IslandSizes.topGap(open: vm.notchState == .open) : 0)
+                    .opacity(islandHidden ? 0 : 1)
                     .conditionalModifier(true) { view in
                         // Opening and closing share one eased curve, not a spring. Measured frame by
                         // frame on a recording: a no-bounce spring crawled over its last pixels (top
@@ -163,6 +214,7 @@ struct NotchView: View {
                         return view
                             .animation(closeAnimation, value: vm.notchState)
                             .animation(.smooth, value: gestureProgress)
+                            .animation(.smooth, value: islandHidden)
                     }
                     .contentShape(Rectangle())
                     .onHover { hovering in
@@ -249,10 +301,15 @@ struct NotchView: View {
                         ))
                 } else if vm.notchState == .open {
                     // The open player starts below the menu bar (or the camera housing).
+                    // The island has no camera: just its margin above the art.
                     Color.clear
-                        .frame(height: max(24, vm.effectiveClosedNotchHeight))
+                        .frame(height: isIsland ? IslandSizes.openTopInset : max(24, vm.effectiveClosedNotchHeight))
                 } else {
-                    Rectangle().fill(.clear).frame(width: vm.closedNotchSize.width - 20, height: vm.effectiveClosedNotchHeight)
+                    Rectangle().fill(.clear).frame(
+                        width: isIsland
+                            ? IslandSizes.idleWidth - 2 * IslandSizes.closedSideInset
+                            : vm.closedNotchSize.width - 20,
+                        height: vm.effectiveClosedNotchHeight)
                 }
             }
             .zIndex(2)
@@ -272,7 +329,7 @@ struct NotchView: View {
 
     @ViewBuilder
     func MusicLiveActivity() -> some View {
-        HStack {
+        HStack(spacing: isIsland ? Self.closedPlayerSpacing : nil) {
             Image(nsImage: musicManager.displayedAlbumArt)
                 .resizable()
                 .clipped()
@@ -288,7 +345,7 @@ struct NotchView: View {
             // Clear, not black: the notch is already black here, and a black fill sat on top
             // of the cover's corner while it shrank in from the open player.
             Color.clear
-                .frame(width: vm.closedNotchSize.width + -cornerRadiusInsets.closed.top)
+                .frame(width: closedPlayerMiddleWidth)
 
             HStack {
                 // Like the iPhone: the bars are windows onto blurred album art. Optionally, like

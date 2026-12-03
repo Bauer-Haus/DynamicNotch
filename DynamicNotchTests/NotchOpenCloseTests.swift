@@ -8,6 +8,8 @@
 
 import Defaults
 import Foundation
+import AppKit
+import SwiftUI
 import Testing
 @testable import DynamicNotch
 
@@ -15,7 +17,7 @@ import Testing
 @MainActor
 struct NotchOpenCloseTests {
     private func openSize(_ vm: NotchViewModel) -> CGSize {
-        openNotchSize()
+        openNotchSize(style: vm.style)
     }
 
     @Test func opensToTheOpenSize() {
@@ -154,7 +156,13 @@ struct NotchOpenCloseTests {
 
     @Test func changingTheOpenWidthResizesAnOpenNotch() async throws {
         let saved = Defaults[.openNotchWidth]
-        defer { Defaults[.openNotchWidth] = saved }
+        let savedStyle = Defaults[.externalDisplayStyle]
+        defer {
+            Defaults[.openNotchWidth] = saved
+            Defaults[.externalDisplayStyle] = savedStyle
+        }
+        // The notch's width setting; the island is always Apple's size.
+        Defaults[.externalDisplayStyle] = .notch
 
         let vm = NotchViewModel()
         Defaults[.openNotchWidth] = .apple
@@ -185,5 +193,73 @@ struct OpenWaveformTests {
     @Test func neverVanishesWhenTheClosedNotchIsTiny() {
         #expect(OpenPlayer.waveformSide(closedHeight: 0) == OpenPlayer.minWaveformSide)
         #expect(OpenPlayer.waveformSide(closedHeight: 15) == OpenPlayer.minWaveformSide)
+    }
+}
+
+@Suite("Island on displays without a notch", .serialized)
+@MainActor
+struct IslandTests {
+    @Test func screensWithANotchAlwaysGetTheNotch() {
+        #expect(NotchStyle.resolve(screenHasNotch: true, setting: .island) == .notch)
+        #expect(NotchStyle.resolve(screenHasNotch: true, setting: .notch) == .notch)
+    }
+
+    @Test func otherScreensFollowTheSetting() {
+        #expect(NotchStyle.resolve(screenHasNotch: false, setting: .island) == .island)
+        #expect(NotchStyle.resolve(screenHasNotch: false, setting: .notch) == .notch)
+    }
+
+    /// Apple's PROLED MacBook island: 285 x 152 pt open, whatever the notch's width setting.
+    @Test func openIslandIsApplesSize() {
+        let saved = Defaults[.openNotchWidth]
+        defer { Defaults[.openNotchWidth] = saved }
+        for width in OpenNotchWidth.allCases {
+            Defaults[.openNotchWidth] = width
+            #expect(openNotchSize(style: .island) == CGSize(width: 285, height: 152))
+        }
+    }
+
+    @Test func openIslandFitsInTheWindow() {
+        let open = openNotchSize(style: .island)
+        #expect(open.width + 2 * islandShadowMargin <= windowSize.width)
+        #expect(IslandSizes.openTopGap + open.height <= windowSize.height)
+    }
+
+    /// Closed, a capsule: the corners are half its height, however large the radius asked.
+    @Test func closedIslandIsACapsule() {
+        let rect = CGRect(x: 0, y: 0, width: IslandSizes.idleWidth, height: IslandSizes.closedHeight)
+        let shape = NotchShape(topCornerRadius: 0, bottomCornerRadius: 100, island: true)
+        let capsule = RoundedRectangle(cornerRadius: IslandSizes.closedHeight / 2, style: .continuous)
+        #expect(shape.path(in: rect).boundingRect == rect)
+        #expect(shape.path(in: rect).description == capsule.path(in: rect).description)
+    }
+
+    /// The island doesn't touch the top edge, and doesn't hang a strip under the menu bar.
+    @Test func islandHasNoChin() {
+        let saved = Defaults[.externalDisplayStyle]
+        defer { Defaults[.externalDisplayStyle] = saved }
+        Defaults[.externalDisplayStyle] = .island
+        guard let external = NSScreen.screens.first(where: { $0.safeAreaInsets.top <= 0 }),
+              let uuid = external.displayUUID else { return }
+        let vm = NotchViewModel(screenUUID: uuid)
+        #expect(vm.style == .island)
+        #expect(vm.closedNotchSize == CGSize(width: IslandSizes.idleWidth, height: IslandSizes.closedHeight))
+        #expect(vm.chinHeight == 0)
+        vm.open()
+        #expect(vm.notchSize == openNotchSize(style: .island))
+    }
+
+    @Test func switchingTheSettingRestylesAnOpenNotch() async throws {
+        let saved = Defaults[.externalDisplayStyle]
+        defer { Defaults[.externalDisplayStyle] = saved }
+        guard let external = NSScreen.screens.first(where: { $0.safeAreaInsets.top <= 0 }),
+              let uuid = external.displayUUID else { return }
+        Defaults[.externalDisplayStyle] = .island
+        let vm = NotchViewModel(screenUUID: uuid)
+        vm.open()
+        Defaults[.externalDisplayStyle] = .notch
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(vm.style == .notch)
+        #expect(vm.notchSize == openNotchSize(style: .notch))
     }
 }

@@ -22,6 +22,8 @@ struct NotchSettings: View {
     @Default(.nonNotchHeight) var nonNotchHeight
     @Default(.roundBottomScreenCorners) var roundBottomScreenCorners
     @Default(.openNotchWidth) var openNotchWidth
+    @Default(.externalDisplayStyle) var externalDisplayStyle
+    @Default(.islandHidesWhenIdle) var islandHidesWhenIdle
 
     var body: some View {
         Form {
@@ -88,10 +90,13 @@ struct NotchSettings: View {
                         value: $notchHeight, range: 15...45, step: 1
                     ) { "\(Int($0)) pt" }
                 }
-                heightPicker(
-                    "Other displays", symbol: "display", mode: $nonNotchHeightMode,
-                    options: [(.matchMenuBar, "Menu bar"), (.matchRealNotchSize, "Notch"), (.custom, "Custom")])
-                if nonNotchHeightMode == .custom {
+                // The island has Apple's own height.
+                if externalDisplayStyle == .notch {
+                    heightPicker(
+                        "Other displays", symbol: "display", mode: $nonNotchHeightMode,
+                        options: [(.matchMenuBar, "Menu bar"), (.matchRealNotchSize, "Notch"), (.custom, "Custom")])
+                }
+                if externalDisplayStyle == .notch && nonNotchHeightMode == .custom {
                     SettingsSlider(
                         label: SettingsLabel("Height", symbol: "arrow.up.and.down", color: .teal),
                         value: $nonNotchHeight, range: 0...40, step: 1
@@ -106,13 +111,30 @@ struct NotchSettings: View {
             .onChange(of: nonNotchHeight) { postHeightChange() }
 
             Section("Look") {
+                Picker(selection: $externalDisplayStyle) {
+                    Text("Notch").tag(ExternalDisplayStyle.notch)
+                    Text("Island").tag(ExternalDisplayStyle.island)
+                } label: {
+                    SettingsLabel(
+                        "External displays",
+                        subtitle: "On displays without a notch: a notch from the top edge, or a floating island like the PROLED MacBook's.",
+                        symbol: "capsule.fill", color: .gray)
+                }
+                .pickerStyle(.segmented)
+                if externalDisplayStyle == .island {
+                    Toggle(isOn: $islandHidesWhenIdle) {
+                        SettingsLabel(
+                            "Hide the island when nothing is playing",
+                            symbol: "eye.slash", color: .gray)
+                    }
+                }
                 Picker(selection: $openNotchWidth) {
                     Text("Apple").tag(OpenNotchWidth.apple)
                     Text("Match notch").tag(OpenNotchWidth.matchNotch)
                 } label: {
                     SettingsLabel(
                         "Open width",
-                        subtitle: "Apple's island size, or a wider one to suit the notch. The same on every Mac.",
+                        subtitle: "Apple's island size, or a wider one to suit the notch. The same on every Mac; the floating island is always Apple's size.",
                         symbol: "arrow.left.and.right", color: .gray)
                 }
                 .pickerStyle(.segmented)

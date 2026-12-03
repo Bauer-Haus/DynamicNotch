@@ -88,10 +88,64 @@ enum OpenNotchWidth: String, CaseIterable, Defaults.Serializable {
     static var widestIslandWidth: CGFloat { allCases.map(\.islandWidth).max() ?? largeIslandWidth }
 }
 
+/// The setting for displays without a notch.
+enum ExternalDisplayStyle: String, CaseIterable, Defaults.Serializable {
+    case notch
+    case island
+}
+
+/// How one screen draws it: a notch hanging from the top edge, or a floating island.
+enum NotchStyle: Equatable {
+    case notch
+    case island
+
+    /// Screens with a camera notch always get the notch; others follow the setting.
+    static func resolve(screenHasNotch: Bool, setting: ExternalDisplayStyle) -> NotchStyle {
+        screenHasNotch || setting == .notch ? .notch : .island
+    }
+
+    /// The style for this screen (the main screen if nil) under the current setting.
+    @MainActor static func current(screenUUID: String?) -> NotchStyle {
+        let hasNotch = (notchScreen(screenUUID)?.safeAreaInsets.top ?? 0) > 0
+        return resolve(screenHasNotch: hasNotch, setting: Defaults[.externalDisplayStyle])
+    }
+}
+
+/// The floating island on displays without a notch, measured from Apple's on the 14" PROLED
+/// MacBook Pro (screenshots at 1512 pt wide). It doesn't touch the top edge: a capsule a few
+/// points down when closed, a rounded rectangle when open.
+enum IslandSizes {
+    /// The closed pill, empty: Apple's 57 x 30 pt.
+    static let idleWidth: CGFloat = 57
+    static let closedHeight: CGFloat = 30
+    /// The closed pill with the cover and waveform: 133 pt.
+    static let playerWidth: CGFloat = 133
+    /// Pill edge to the cover and to the waveform.
+    static let closedSideInset: CGFloat = 6
+    /// Screen top to the island: 8 pt closed, 6 pt open.
+    static let closedTopGap: CGFloat = 8
+    static let openTopGap: CGFloat = 6
+    /// Island top to the open cover's top (Apple's: ~17 pt).
+    static let openTopInset: CGFloat = OpenPlayer.sideInset
+    /// The open island is Apple's 285 pt, whatever the notch width setting says (that one is
+    /// for the notch); 16 pt above the art, then the same 136.4 pt as the notch's player.
+    static let openWidth: CGFloat = OpenPlayer.islandWidth
+    static let openHeight: CGFloat = openNotchHeight - 32 + openTopInset
+    /// Open corners: the same as the open notch's bottom ones.
+    static let openCornerRadius: CGFloat = OpenPlayer.bottomCornerRadius
+
+    static func topGap(open: Bool) -> CGFloat { open ? openTopGap : closedTopGap }
+}
+
 /// The open notch: the island plus the top corners on each side; 32 pt for the camera housing,
-/// then 136.4 pt.
-func openNotchSize() -> CGSize {
-    .init(width: Defaults[.openNotchWidth].islandWidth + 2 * notchTopCornerRadius, height: openNotchHeight)
+/// then 136.4 pt. The open island has no top corners and starts just above the art.
+func openNotchSize(style: NotchStyle = .notch) -> CGSize {
+    switch style {
+    case .notch:
+        return .init(width: Defaults[.openNotchWidth].islandWidth + 2 * notchTopCornerRadius, height: openNotchHeight)
+    case .island:
+        return .init(width: IslandSizes.openWidth, height: IslandSizes.openHeight)
+    }
 }
 let openNotchHeight: CGFloat = 168
 /// Room around the open island for its shadow, which fades out by ~40 pt below it (fitted to the
@@ -136,6 +190,10 @@ struct AlbumArtShape: Shape {
 }
 
 @MainActor func getClosedNotchSize(screenUUID: String? = nil) -> CGSize {
+    if NotchStyle.current(screenUUID: screenUUID) == .island {
+        return .init(width: IslandSizes.idleWidth, height: IslandSizes.closedHeight)
+    }
+
     // Default notch size, to avoid using optionals
     var notchHeight: CGFloat = Defaults[.nonNotchHeight]
     var notchWidth: CGFloat = 185

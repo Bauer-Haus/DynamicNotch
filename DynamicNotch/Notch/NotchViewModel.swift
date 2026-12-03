@@ -48,6 +48,8 @@ class NotchViewModel: NSObject, ObservableObject {
 
     @Published var notchSize: CGSize = getClosedNotchSize()
     @Published var closedNotchSize: CGSize = getClosedNotchSize()
+    /// A notch hanging from the top edge, or a floating island (displays without a notch).
+    @Published private(set) var style: NotchStyle = .notch
     
     deinit {
         destroy()
@@ -64,6 +66,7 @@ class NotchViewModel: NSObject, ObservableObject {
         super.init()
         
         self.screenUUID = screenUUID
+        style = NotchStyle.current(screenUUID: screenUUID)
         notchSize = getClosedNotchSize(screenUUID: screenUUID)
         closedNotchSize = notchSize
 
@@ -71,6 +74,11 @@ class NotchViewModel: NSObject, ObservableObject {
 
         // A new open width applies straight away, even with the notch open.
         Defaults.publisher(.openNotchWidth, options: [])
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.refreshSizes() }
+            .store(in: &cancellables)
+        // So does switching displays without a notch between the notch and the island.
+        Defaults.publisher(.externalDisplayStyle, options: [])
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.refreshSizes() }
             .store(in: &cancellables)
@@ -123,7 +131,7 @@ class NotchViewModel: NSObject, ObservableObject {
             return 0
         }
 
-        if notchState == .open { return 0 }
+        if notchState == .open || style == .island { return 0 }
 
         let menuBarHeight = currentScreen.frame.maxY - currentScreen.visibleFrame.maxY
         let currentHeight = effectiveClosedNotchHeight
@@ -138,7 +146,10 @@ class NotchViewModel: NSObject, ObservableObject {
         let screenFrame = getScreenFrame(screenUUID)
         if let frame = screenFrame {
             
-            let baseY = frame.maxY - notchSize.height
+            // The island floats below the top edge; the gap above it counts too, so pushing
+            // the pointer to the top of the screen still reaches it.
+            let gap = style == .island ? IslandSizes.topGap(open: notchState == .open) : 0
+            let baseY = frame.maxY - gap - notchSize.height
             let baseX = frame.midX - notchSize.width / 2
             
             return position.y >= baseY && position.x >= baseX && position.x <= baseX + notchSize.width
@@ -150,8 +161,9 @@ class NotchViewModel: NSObject, ObservableObject {
     /// Measures the closed notch again (after a screen or setting change) and keeps the current
     /// size in step: the open size if open, the closed size if closed.
     func refreshSizes() {
+        style = NotchStyle.current(screenUUID: screenUUID)
         closedNotchSize = getClosedNotchSize(screenUUID: screenUUID)
-        notchSize = notchState == .open ? openNotchSize() : closedNotchSize
+        notchSize = notchState == .open ? openNotchSize(style: style) : closedNotchSize
     }
 
     func open() {
@@ -161,7 +173,8 @@ class NotchViewModel: NSObject, ObservableObject {
         closeID += 1
         closedPlayerHeld = false
         closedPlayerGrowing = false
-        self.notchSize = openNotchSize()
+        style = NotchStyle.current(screenUUID: screenUUID)
+        self.notchSize = openNotchSize(style: style)
         self.notchState = .open
         
         // Force music information update when notch is opened
@@ -183,6 +196,7 @@ class NotchViewModel: NSObject, ObservableObject {
                 }
             }
         }
+        style = NotchStyle.current(screenUUID: screenUUID)
         self.notchSize = getClosedNotchSize(screenUUID: self.screenUUID)
         self.closedNotchSize = self.notchSize
         self.notchState = .closed

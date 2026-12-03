@@ -65,6 +65,12 @@ extension Defaults.Keys {
     static let roundBottomScreenCorners = Key<Bool>("roundBottomScreenCorners", default: true)
     /// Apple's island size, or a wider fixed size to suit the MacBook notch.
     static let openNotchWidth = Key<OpenNotchWidth>("openNotchWidth", default: .matchNotch)
+    /// Displays without a notch (external displays): a notch hanging from the top edge, or a
+    /// floating island like Apple's PROLED MacBook.
+    static let externalDisplayStyle = Key<ExternalDisplayStyle>("externalDisplayStyle", default: .island)
+    /// The island leaves the screen while nothing is playing (an external display has no
+    /// camera for an empty pill to hide).
+    static let islandHidesWhenIdle = Key<Bool>("islandHidesWhenIdle", default: true)
     
     // MARK: Gestures
     static let enableGestures = Key<Bool>("enableGestures", default: true)
