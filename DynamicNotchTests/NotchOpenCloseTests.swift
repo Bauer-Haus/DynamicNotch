@@ -225,6 +225,18 @@ struct IslandTests {
         #expect(IslandSizes.openTopGap + open.height <= windowSize.height)
     }
 
+    /// Measured from Apple's 14" PROLED MacBook Pro: the playing pill is 133 x 33 pt, 6.3 pt
+    /// down, the empty one 57.5 x 31 pt, 8.2 pt down; both end 39.3 pt below the top edge.
+    @Test func closedIslandMatchesApple() {
+        #expect(IslandSizes.playerHeight == 33)
+        #expect(abs(IslandSizes.closedTopGap(height: IslandSizes.playerHeight) - 6.3) < 0.05)
+        #expect(abs(IslandSizes.closedTopGap - 8.3) < 0.05)
+        // The cover is centred, ~6.4 pt above and below.
+        #expect(abs((IslandSizes.playerHeight - IslandSizes.closedArtSize) / 2 - 6.4) < 0.05)
+        // The waveform sits centred too.
+        #expect(IslandSizes.closedWaveformSize == CGSize(width: 16, height: 12))
+    }
+
     /// Closed, a capsule: the corners are half its height, however large the radius asked.
     @Test func closedIslandIsACapsule() {
         let rect = CGRect(x: 0, y: 0, width: IslandSizes.idleWidth, height: IslandSizes.closedHeight)

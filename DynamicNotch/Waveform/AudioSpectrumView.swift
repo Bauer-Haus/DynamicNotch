@@ -29,6 +29,12 @@ class AudioSpectrum: NSView {
     private var heardLive = false
     /// Held still in `restingShape` instead of following the audio.
     private var isResting = false
+    /// Spread the bars across the full width instead of sizing them from the height alone.
+    /// Apple's closed island waveform is wider than it is tall (~16 x 12 pt): same bar to gap
+    /// proportions as the iPhone, but on a pitch of ~0.24 of the height, not 0.167.
+    var fillsWidth = false {
+        didSet { if fillsWidth != oldValue { applyLevels() } }
+    }
 
     /// Apple's closed MacBook island holds its bars still in this shape while music plays, and
     /// only lets them move while the pointer is over it (measured from two screenshots: six
@@ -142,6 +148,14 @@ class AudioSpectrum: NSView {
         }
     }
 
+    /// Bar pitch: from the height (the iPhone's proportions), or with `fillsWidth` whatever
+    /// spreads the bars edge to edge across `width`.
+    static func pitch(width: CGFloat, height: CGFloat, count: Int, fillsWidth: Bool) -> CGFloat {
+        let fromHeight = height * pitchRatio
+        guard fillsWidth, count > 1 else { return fromHeight }
+        return width / (CGFloat(count - 1) + widthRatio / pitchRatio)
+    }
+
     /// `restingShape` for this many bars (stretched to fit if there are ever more or fewer).
     static func restingLevels(count: Int) -> [CGFloat] {
         guard count > 0 else { return [] }
@@ -175,9 +189,9 @@ class AudioSpectrum: NSView {
     /// ends (bounds change, not a scale transform). Size follows the view height.
     private func applyLevels(animated: Bool = false) {
         let maxHeight = bounds.height
-        let barWidth = max(1, maxHeight * Self.widthRatio)
-        let pitch = maxHeight * Self.pitchRatio
         let count = CGFloat(barLayers.count)
+        let pitch = Self.pitch(width: bounds.width, height: maxHeight, count: Int(count), fillsWidth: fillsWidth)
+        let barWidth = max(1, pitch * Self.widthRatio / Self.pitchRatio)
         let totalWidth = (count - 1) * pitch + barWidth
         let originX = (bounds.width - totalWidth) / 2
         CATransaction.begin()
@@ -303,9 +317,12 @@ struct AudioSpectrumView: NSViewRepresentable {
     var bundleID: String? = nil
     /// Hold the bars still in Apple's resting shape instead of following the audio.
     var isResting: Bool = false
+    /// Spread the bars across the full width (the closed island).
+    var fillsWidth: Bool = false
 
     func makeNSView(context: Context) -> AudioSpectrum {
         let spectrum = AudioSpectrum()
+        spectrum.fillsWidth = fillsWidth
         spectrum.bundleID = bundleID
         spectrum.setResting(isResting)
         spectrum.setPlaying(isPlaying)
@@ -314,6 +331,7 @@ struct AudioSpectrumView: NSViewRepresentable {
 
     func updateNSView(_ nsView: AudioSpectrum, context: Context) {
         nsView.bundleID = bundleID
+        nsView.fillsWidth = fillsWidth
         nsView.setResting(isResting)
         nsView.setPlaying(isPlaying)
     }

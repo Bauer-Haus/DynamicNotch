@@ -16,6 +16,8 @@ struct AlbumWaveform: View {
     let height: CGFloat
     /// Bars held still (the closed island while the pointer isn't over it).
     var isResting: Bool = false
+    /// Bars spread across the full width (the closed island's wide, short waveform).
+    var fillsWidth: Bool = false
 
     var body: some View {
         Group {
@@ -32,7 +34,8 @@ struct AlbumWaveform: View {
         .frame(minWidth: 0, idealWidth: width, maxWidth: .infinity,
                minHeight: 0, idealHeight: height, maxHeight: .infinity)
         .mask {
-            AudioSpectrumView(isPlaying: $musicManager.isPlaying, bundleID: musicManager.bundleIdentifier, isResting: isResting)
+            AudioSpectrumView(isPlaying: $musicManager.isPlaying, bundleID: musicManager.bundleIdentifier, isResting: isResting,
+                              fillsWidth: fillsWidth)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }

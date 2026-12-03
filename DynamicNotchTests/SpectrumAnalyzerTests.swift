@@ -168,3 +168,19 @@ struct RestingWaveformTests {
         #expect(AudioSpectrum.restingLevels(count: 1).count == 1)
     }
 }
+
+@Suite("Waveform bar layout")
+struct WaveformLayoutTests {
+    @Test("The notch's bars still size from the height")
+    func notchFromHeight() {
+        #expect(abs(AudioSpectrum.pitch(width: 18, height: 18, count: 6, fillsWidth: false) - 18 * 0.167) < 0.001)
+    }
+
+    @Test("The island's six bars fill Apple's 16 pt wide waveform (~2.9 pt pitch)")
+    func islandFillsWidth() {
+        let pitch = AudioSpectrum.pitch(width: 16, height: 12, count: 6, fillsWidth: true)
+        #expect(abs(pitch - 2.84) < 0.05)
+        let barWidth = pitch * 0.106 / 0.167
+        #expect(abs(5 * pitch + barWidth - 16) < 0.001)
+    }
+}

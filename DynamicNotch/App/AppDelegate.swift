@@ -151,9 +151,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let screenFrame = screen.frame
+        var offsetX: CGFloat = 0
+        #if DEBUG
+        // `-debugIslandOffsetX -400`: slide the window sideways, clear of the camera notch.
+        offsetX = CGFloat(UserDefaults.standard.double(forKey: "debugIslandOffsetX"))
+        #endif
         window.setFrameOrigin(
             NSPoint(
-                x: screenFrame.origin.x + (screenFrame.width / 2) - window.frame.width / 2,
+                x: screenFrame.origin.x + (screenFrame.width / 2) - window.frame.width / 2 + offsetX,
                 y: screenFrame.origin.y + screenFrame.height - window.frame.height
             ))
         window.alphaValue = 1

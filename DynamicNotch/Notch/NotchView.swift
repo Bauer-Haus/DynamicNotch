@@ -57,6 +57,16 @@ struct NotchView: View {
     /// A floating island (displays without a notch) rather than a notch from the top edge.
     private var isIsland: Bool { vm.style == .island }
 
+    /// The closed island's height: Apple's pill is 2 pt taller with the player in it.
+    private var islandClosedHeight: CGFloat {
+        showsClosedPlayer ? IslandSizes.playerHeight : IslandSizes.closedHeight
+    }
+
+    /// Height of the closed player row: the island's pill, or the notch.
+    private var closedPlayerHeight: CGFloat {
+        isIsland ? IslandSizes.playerHeight : vm.effectiveClosedNotchHeight
+    }
+
     private var topCornerRadius: CGFloat {
         if isIsland { return 0 }
         return vm.notchState == .open
@@ -67,7 +77,7 @@ struct NotchView: View {
     private var bottomCornerRadius: CGFloat {
         if isIsland {
             // Closed: a capsule.
-            return vm.notchState == .open ? IslandSizes.openCornerRadius : IslandSizes.closedHeight / 2
+            return vm.notchState == .open ? IslandSizes.openCornerRadius : islandClosedHeight / 2
         }
         return vm.notchState == .open
             ? cornerRadiusInsets.opened.bottom
@@ -103,8 +113,9 @@ struct NotchView: View {
     /// to make Apple's 133 pt pill.
     private var closedPlayerMiddleWidth: CGFloat {
         if isIsland {
-            return max(0, IslandSizes.playerWidth - 2 * IslandSizes.closedSideInset
-                - 2 * visualizerWidth - 2 * Self.closedPlayerSpacing)
+            return max(0, IslandSizes.playerWidth - IslandSizes.closedArtInset
+                - IslandSizes.closedWaveformInset
+                - closedArtSize - visualizerWidth - 2 * Self.closedPlayerSpacing)
         }
         return vm.closedNotchSize.width + -cornerRadiusInsets.closed.top
     }
@@ -136,7 +147,19 @@ struct NotchView: View {
     /// Width of the visualizer slot on the right of the closed notch: the album-art square.
     /// The bars are as tall as the art and, at Apple's proportions, ~0.94 of that wide.
     private var visualizerWidth: CGFloat {
-        max(0, vm.effectiveClosedNotchHeight - 12)
+        if isIsland { return IslandSizes.closedWaveformSize.width }
+        return max(0, vm.effectiveClosedNotchHeight - 12)
+    }
+
+    /// Height of the closed waveform: the art's on the notch, shorter on the island.
+    private var visualizerHeight: CGFloat {
+        if isIsland { return IslandSizes.closedWaveformSize.height }
+        return max(0, vm.effectiveClosedNotchHeight - 12)
+    }
+
+    /// Side of the closed cover square.
+    private var closedArtSize: CGFloat {
+        isIsland ? IslandSizes.closedArtSize : max(0, vm.effectiveClosedNotchHeight - 12)
     }
 
     private var computedChinWidth: CGFloat {
@@ -203,7 +226,9 @@ struct NotchView: View {
                     )
                     // The island floats a few points below the top edge. Inside the hover area,
                     // so pushing the pointer to the top of the screen still reaches it.
-                    .padding(.top, isIsland ? IslandSizes.topGap(open: vm.notchState == .open) : 0)
+                    .padding(.top, !isIsland ? 0
+                        : vm.notchState == .open ? IslandSizes.openTopGap
+                        : IslandSizes.closedTopGap(height: islandClosedHeight))
                     .opacity(islandHidden ? 0 : 1)
                     .conditionalModifier(true) { view in
                         // Opening and closing share one eased curve, not a spring. Measured frame by
@@ -337,10 +362,8 @@ struct NotchView: View {
                     AlbumArtShape()
                 )
                 .matchedGeometryEffect(id: closedID("albumArt"), in: albumArtNamespace)
-                .frame(
-                    width: max(0, vm.effectiveClosedNotchHeight - 12),
-                    height: max(0, vm.effectiveClosedNotchHeight - 12)
-                )
+                .frame(width: closedArtSize, height: closedArtSize)
+                .padding(.leading, isIsland ? IslandSizes.closedArtInset - IslandSizes.closedSideInset : 0)
 
             // Clear, not black: the notch is already black here, and a black fill sat on top
             // of the cover's corner while it shrank in from the open player.
@@ -350,10 +373,11 @@ struct NotchView: View {
             HStack {
                 // Like the iPhone: the bars are windows onto blurred album art. Optionally, like
                 // Apple's MacBook island, they hold still until the pointer is over the notch.
-                AlbumWaveform(width: visualizerWidth, height: max(0, vm.effectiveClosedNotchHeight - 12),
-                              isResting: closedWaveformStillUntilHovered && !isHovering)
+                AlbumWaveform(width: visualizerWidth, height: visualizerHeight,
+                              isResting: closedWaveformStillUntilHovered && !isHovering,
+                              fillsWidth: isIsland)
                     .matchedGeometryEffect(id: closedID("spectrum"), in: albumArtNamespace)
-                    .frame(width: visualizerWidth, height: max(0, vm.effectiveClosedNotchHeight - 12))
+                    .frame(width: visualizerWidth, height: visualizerHeight)
             }
             .frame(
                 width: max(
@@ -361,15 +385,13 @@ struct NotchView: View {
                     visualizerWidth
                         + gestureProgress / 2
                 ),
-                height: max(
-                    0,
-                    vm.effectiveClosedNotchHeight - 12
-                ),
+                height: closedArtSize,
                 alignment: .center
             )
+            .padding(.trailing, isIsland ? IslandSizes.closedWaveformInset - IslandSizes.closedSideInset : 0)
         }
         .frame(
-            height: vm.effectiveClosedNotchHeight,
+            height: closedPlayerHeight,
             alignment: .center
         )
     }

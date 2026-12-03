@@ -106,6 +106,11 @@ enum NotchStyle: Equatable {
 
     /// The style for this screen (the main screen if nil) under the current setting.
     @MainActor static func current(screenUUID: String?) -> NotchStyle {
+        #if DEBUG
+        // `-debugForceIsland YES`: the island on a notched screen too, to compare it with
+        // Apple's at the same Retina scale (move it off the camera with -debugIslandOffsetX).
+        if UserDefaults.standard.bool(forKey: "debugForceIsland") { return .island }
+        #endif
         let hasNotch = (notchScreen(screenUUID)?.safeAreaInsets.top ?? 0) > 0
         return resolve(screenHasNotch: hasNotch, setting: Defaults[.externalDisplayStyle])
     }
@@ -115,15 +120,27 @@ enum NotchStyle: Equatable {
 /// MacBook Pro (screenshots at 1512 pt wide). It doesn't touch the top edge: a capsule a few
 /// points down when closed, a rounded rectangle when open.
 enum IslandSizes {
-    /// The closed pill, empty: Apple's 57 x 30 pt.
-    static let idleWidth: CGFloat = 57
-    static let closedHeight: CGFloat = 30
-    /// The closed pill with the cover and waveform: 133 pt.
+    /// The closed pill, empty: Apple's 57.5 x 31 pt.
+    static let idleWidth: CGFloat = 57.5
+    static let closedHeight: CGFloat = 31
+    /// The closed pill with the cover and waveform: 133 x 33 pt. It grows 2 pt upwards: its
+    /// bottom stays where the empty pill's is.
     static let playerWidth: CGFloat = 133
-    /// Pill edge to the cover and to the waveform.
-    static let closedSideInset: CGFloat = 6
-    /// Screen top to the island: 8 pt closed, 6 pt open.
-    static let closedTopGap: CGFloat = 8
+    static let playerHeight: CGFloat = 33
+    /// Pill edge to the content, empty or playing.
+    static let closedSideInset: CGFloat = 11
+    /// Pill edge to the cover and to the waveform: Apple's 11.5 and 11.1 pt, measured at the
+    /// same Retina scale on a 14" MacBook Pro.
+    static let closedArtInset: CGFloat = 11.5
+    static let closedWaveformInset: CGFloat = 11.1
+    /// The closed cover: Apple's ~20.3 pt, centred (6.4 pt above and below).
+    static let closedArtSize: CGFloat = 20.25
+    /// The closed waveform is smaller than the cover: Apple's 16 x 12 pt.
+    static let closedWaveformSize = CGSize(width: 16, height: 12)
+    /// Screen top to the closed pill's bottom: 39.3 pt, empty or playing.
+    static let closedBottom: CGFloat = 39.3
+    /// Screen top to the island: 8.3 pt closed (6.3 pt with the player), 6 pt open.
+    static let closedTopGap: CGFloat = closedBottom - closedHeight
     static let openTopGap: CGFloat = 6
     /// Island top to the open cover's top (Apple's: ~17 pt).
     static let openTopInset: CGFloat = OpenPlayer.sideInset
@@ -135,6 +152,8 @@ enum IslandSizes {
     static let openCornerRadius: CGFloat = OpenPlayer.bottomCornerRadius
 
     static func topGap(open: Bool) -> CGFloat { open ? openTopGap : closedTopGap }
+    /// Gap above a closed pill of this height (the bottom stays put).
+    static func closedTopGap(height: CGFloat) -> CGFloat { closedBottom - height }
 }
 
 /// The open notch: the island plus the top corners on each side; 32 pt for the camera housing,
