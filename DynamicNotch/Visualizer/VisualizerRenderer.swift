@@ -31,7 +31,7 @@ enum SpeakerLayout: Int, CaseIterable, Identifiable {
         switch self {
         case .off: return [-1, -1, -1, -1, -1, -1]
         case .stereo: return [S.left, S.right, -1, -1, -1, -1]
-        case .twoOne: return [S.leftMain, S.rightMain, -1, S.sub, -1, -1]
+        case .twoOne: return [S.leftMain, S.rightMain, -1, S.sub21, -1, -1]
         case .fiveOne: return [S.frontLeft, S.frontRight, S.centre, S.sub, S.surroundLeft, S.surroundRight]
         }
     }
@@ -41,7 +41,7 @@ enum SpeakerLayout: Int, CaseIterable, Identifiable {
         switch self {
         case .off: return [0, 0, 0, 0, 0, 0]
         case .stereo: return [s.left, s.right, 0, 0, 0, 0]
-        case .twoOne: return [s.leftMain, s.rightMain, 0, s.sub, 0, 0]
+        case .twoOne: return [s.leftMain, s.rightMain, 0, s.sub21, 0, 0]
         case .fiveOne: return [s.frontLeft, s.frontRight, s.centre, s.sub, s.surroundLeft, s.surroundRight]
         }
     }

@@ -80,6 +80,7 @@ final class VisualizerWindowController {
             case "a": model.toggleArtwork()
             case "s": model.cycleSpeakerLayout()
             case "d": model.toggleAirPodsDelay()
+            case "l": VisualizerAudio.shared.toggleSpeakerLog() // hidden: speaker levels to the log
             default: return false
             }
         }

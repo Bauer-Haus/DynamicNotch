@@ -39,7 +39,9 @@ struct VisualizerFrame {
 /// - The sub: everything below its 50 Hz low-pass.
 /// Crossovers are 4th-order Linkwitz-Riley (24 dB/octave), as receivers use. Each speaker is
 /// measured against its own recent peak, but never boosted by more than a set amount
-/// relative to the track, so a speaker with nothing to play stays dark.
+/// relative to the track, so a speaker with nothing to play stays dark; and dimmed by how far
+/// it is below the loudest speaker of its layout, so what only leaks into a speaker (a
+/// sound 20 dB down) doesn't light it as if it were playing.
 struct SpeakerLevels {
     /// 2.0.
     var left: Float = 0
@@ -53,8 +55,10 @@ struct SpeakerLevels {
     var centre: Float = 0
     var surroundLeft: Float = 0
     var surroundRight: Float = 0
-    /// The .1: below 50 Hz.
+    /// The .1 of 5.1: below 50 Hz.
     var sub: Float = 0
+    /// The .1 of 2.1: the same sound, measured against the 2.1 mains.
+    var sub21: Float = 0
     /// Hits (a sharp rise: a drum, a pluck, a consonant), per speaker in `Speaker` order:
     /// each is bumped on a hit, with that hit's size 0...1.
     var hitCount = SIMD16<Int32>(repeating: 0)
@@ -63,7 +67,7 @@ struct SpeakerLevels {
     /// Indices into `hitCount` / `hitStrength`.
     enum Speaker {
         static let left = 0, right = 1, leftMain = 2, rightMain = 3, frontLeft = 4, frontRight = 5
-        static let centre = 6, surroundLeft = 7, surroundRight = 8, sub = 9
+        static let centre = 6, surroundLeft = 7, surroundRight = 8, sub = 9, sub21 = 10
     }
 }
 
@@ -109,9 +113,22 @@ final class VisualizerAnalyzer {
     /// its pulse: 2.0, 2.1 mains, 5.1 fronts, centre, surrounds, sub.
     /// The sub's is small: bass carries most of a mix's energy, so a sub with little to
     /// play (an acoustic track) stays dim.
-    static let speakerBoostDB: [Float] = [0, 6, 10, 10, 15, 10]
-    /// Those groups' speakers, as indices into `speakerDB`.
-    private static let speakerGroups: [(Int, Int)] = [(0, 1), (2, 3), (4, 5), (6, 6), (7, 8), (9, 9)]
+    static let speakerBoostDB: [Float] = [0, 6, 10, 10, 15, 10, 10]
+    /// Those groups' speakers, as indices into `speakerDB` (the last is 2.1's sub).
+    private static let speakerGroups: [(Int, Int)] = [(0, 1), (2, 3), (4, 5), (6, 6), (7, 8), (9, 9), (10, 10)]
+    /// The speakers that play together, as indices into `speakerDB`: 2.0, 2.1, 5.1.
+    private static let speakerLayouts: [[Int]] = [[0, 1], [2, 3, 10], [4, 5, 6, 7, 8, 9]]
+    /// Each speaker's head start (dB) against the others of its layout: the surrounds play
+    /// quieter sound by nature (ambience).
+    private static let layoutOffsetDB: [Float] = [0, 0, 0, 0, 0, 0, 0, 9, 9, 0, 0]
+    /// A speaker within this much (dB) of its layout's loudest is fully lit; down to
+    /// `darkBelowDB` it dims, and below that it's dark.
+    static let fullBelowDB: Float = 10
+    static let darkBelowDB: Float = 20
+    /// How fast each speaker's loudness for that comparison falls (dB per second): quickly,
+    /// so speakers are compared at the same moment (a kick's attack in the centre doesn't
+    /// darken the sub that its tail falls to a moment later).
+    static let layoutFallDBPerSecond: Float = 40
 
     let sampleRate: Double
     private(set) var frame = VisualizerFrame()
@@ -128,6 +145,9 @@ final class VisualizerAnalyzer {
     /// 40 Hz from 60. The sub's low-pass runs on the mono mix; the fronts' high-pass on each
     /// side, whose spectra (`realFL`...) the 2.1 and 5.1 speakers are measured from.
     private var subFilter: LinkwitzRiley
+    /// A second low-pass after it (60 Hz, the top of the receiver's 40-60 Hz setting), so the
+    /// sub falls off as steeply as the centre comes in.
+    private var subFilter2: LinkwitzRiley
     private var frontFilterL: LinkwitzRiley
     private var frontFilterR: LinkwitzRiley
     private var ringFL = [Float](repeating: 0, count: fftSize)
@@ -152,13 +172,19 @@ final class VisualizerAnalyzer {
     private var imagFR = [Float](repeating: 0, count: fftSize / 2)
     private var magnitude = [Float](repeating: 0, count: fftSize / 2)
     private var trackPeakDB: Float = -60
-    private var groupPeakDB = [Float](repeating: -60, count: 6)
-    private var groupFloorDB = [Float](repeating: -90, count: 6)
-    private var speakerLevel = [Float](repeating: 0, count: 10)
-    private var levelOneAgo = [Float](repeating: 0, count: 10)
-    private var levelTwoAgo = [Float](repeating: 0, count: 10)
-    private var lastHit = [Int](repeating: -1000, count: 10)
-    private var speakerDB = [Float](repeating: -120, count: 10)
+    private static let speakerCount = 11
+    private var groupPeakDB = [Float](repeating: -60, count: 7)
+    private var groupFloorDB = [Float](repeating: -90, count: 7)
+    private var speakerLevel = [Float](repeating: 0, count: speakerCount)
+    private var levelOneAgo = [Float](repeating: 0, count: speakerCount)
+    private var levelTwoAgo = [Float](repeating: 0, count: speakerCount)
+    private var lastHit = [Int](repeating: -1000, count: speakerCount)
+    private var speakerDB = [Float](repeating: -120, count: speakerCount)
+    /// Each speaker's recent loudest (dB), for comparing it with the rest of its layout.
+    private var speakerPeakDB = [Float](repeating: -120, count: speakerCount)
+    /// The mono mix below the sub's low-pass, from the FFT (dB, recent loudest): in step with
+    /// the other speakers, which the filtered sub lags by a frame or two at a note's start.
+    private var lowsPeakDB: Float = -120
 
     /// Fractional FFT bin of each band's lower edge, centre and upper edge.
     private let bandLow: [Float]
@@ -195,6 +221,7 @@ final class VisualizerAnalyzer {
             window[i] = 0.5 - 0.5 * cosf(2 * .pi * Float(i) / Float(Self.fftSize - 1))
         }
         subFilter = LinkwitzRiley(lowPassAt: Self.subUpToHz, sampleRate: Float(sampleRate))
+        subFilter2 = LinkwitzRiley(lowPassAt: 60, sampleRate: Float(sampleRate))
         frontFilterL = LinkwitzRiley(highPassAt: Self.frontsFromHz, sampleRate: Float(sampleRate))
         frontFilterR = frontFilterL
         // A Linkwitz-Riley high-pass passes x^4 / (1 + x^4) of the amplitude, x = f / fc.
@@ -230,7 +257,7 @@ final class VisualizerAnalyzer {
             if ringFilled < Self.fftSize { ringFilled += 1 }
             let m = 0.5 * (l + r)
             hopSumSquares += m * m
-            let lows = subFilter.process(m)
+            let lows = subFilter2.process(subFilter.process(m))
             subHopSquares += lows * lows
             sinceAnalysis += 1
             if ringFilled == Self.fftSize && sinceAnalysis >= Self.hopSize {
@@ -349,10 +376,16 @@ final class VisualizerAnalyzer {
         let binHz = Float(sampleRate) / Float(Self.fftSize)
         var left: Float = 0, right: Float = 0, leftMain: Float = 0, rightMain: Float = 0
         var fl: Float = 0, fr: Float = 0, c: Float = 0, sl: Float = 0, sr: Float = 0, sub: Float = 0
+        var lows: Float = 0
+        let lowsBins = Int(Self.subUpToHz / binHz)
         let firstBin = max(1, Int(20 / binHz))
         for k in firstBin ..< half {
             left += realL[k] * realL[k] + imagL[k] * imagL[k]
             right += realR[k] * realR[k] + imagR[k] * imagR[k]
+            if k <= lowsBins {
+                let mr = 0.5 * (realL[k] + realR[k]), mi = 0.5 * (imagL[k] + imagR[k])
+                lows += mr * mr + mi * mi
+            }
             // Above the fronts' crossover.
             let lr = realFL[k], li = imagFL[k], rr = realFR[k], ri = imagFR[k]
             let a2 = lr * lr + li * li
@@ -366,8 +399,10 @@ final class VisualizerAnalyzer {
             let a = sqrtf(a2), b = sqrtf(b2)
             let coherence = max(-1, min(1, (lr * rr + li * ri) / (a * b + 1e-12)))
             let balance = 2 * min(a, b) / (a + b + 1e-12)
-            let toCentre = max(0, coherence) * balance
-            let toSurround = 0.5 * (1 - coherence) * balance
+            // Balance is raised to a power so a sound panned well to one side (10 dB and
+            // more) stays in that front, as a receiver's steering keeps it there.
+            let toCentre = max(0, coherence) * balance * balance * balance
+            let toSurround = 0.5 * (1 - coherence) * balance * balance
             let toFront = max(0, 1 - toCentre - toSurround)
             fl += a2 * toFront
             fr += b2 * toFront
@@ -384,7 +419,7 @@ final class VisualizerAnalyzer {
         speakerDB[0] = db(left); speakerDB[1] = db(right)
         speakerDB[2] = db(leftMain); speakerDB[3] = db(rightMain)
         speakerDB[4] = db(fl); speakerDB[5] = db(fr); speakerDB[6] = db(c)
-        speakerDB[7] = db(sl); speakerDB[8] = db(sr); speakerDB[9] = db(sub)
+        speakerDB[7] = db(sl); speakerDB[8] = db(sr); speakerDB[9] = db(sub); speakerDB[10] = speakerDB[9]
 
         let fall = Self.peakFallDBPerSecond * Float(Self.hopSize) / Float(sampleRate)
         trackPeakDB = max(speakerDB[0], speakerDB[1], trackPeakDB - fall, -60)
@@ -402,16 +437,33 @@ final class VisualizerAnalyzer {
                 speakerLevel[k] = x * x * (1.5 - 0.5 * x)
             }
         }
+        // Against the rest of the layout: what's well below the loudest speaker is leakage
+        // (a crossover's slope, a sound panned nearly all the way), so it's dimmed.
+        let layoutFall = Self.layoutFallDBPerSecond * Float(Self.hopSize) / Float(sampleRate)
+        for k in 0 ..< Self.speakerCount {
+            speakerPeakDB[k] = max(speakerDB[k], speakerPeakDB[k] - layoutFall, -120)
+        }
+        lowsPeakDB = max(db(lows), lowsPeakDB - layoutFall, -120)
+        for (n, layout) in Self.speakerLayouts.enumerated() {
+            // 2.1 and 5.1 have a sub: the lows count as soon as they start.
+            var loudest: Float = n == 0 ? -.infinity : lowsPeakDB + Self.layoutOffsetDB[9]
+            for k in layout { loudest = max(loudest, speakerPeakDB[k] + Self.layoutOffsetDB[k]) }
+            for k in layout {
+                let below = loudest - (speakerPeakDB[k] + Self.layoutOffsetDB[k])
+                let w = max(0, min(1, (Self.darkBelowDB - below) / (Self.darkBelowDB - Self.fullBelowDB)))
+                speakerLevel[k] *= w * w
+            }
+        }
         var speakers = SpeakerLevels(
             left: speakerLevel[0], right: speakerLevel[1],
             leftMain: speakerLevel[2], rightMain: speakerLevel[3],
             frontLeft: speakerLevel[4], frontRight: speakerLevel[5],
             centre: speakerLevel[6],
             surroundLeft: speakerLevel[7], surroundRight: speakerLevel[8],
-            sub: speakerLevel[9])
+            sub: speakerLevel[9], sub21: speakerLevel[10])
         speakers.hitCount = frame.speakers.hitCount
         speakers.hitStrength = frame.speakers.hitStrength
-        for k in 0 ..< 10 {
+        for k in 0 ..< Self.speakerCount {
             let rise = speakerLevel[k] - levelTwoAgo[k]
             if rise > Self.hitRise, speakerLevel[k] > 0.3, analyses - lastHit[k] >= Self.hitGap {
                 lastHit[k] = analyses

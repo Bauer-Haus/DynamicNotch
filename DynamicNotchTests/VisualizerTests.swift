@@ -183,9 +183,14 @@ struct VisualizerTests {
         return trace
     }
 
+    /// Track 7's kick: the pitch drops from 120 Hz to 45, two a second.
+    private static func lowKick(_ t: Double) -> Float {
+        let beat = t.truncatingRemainder(dividingBy: 0.5)
+        return 0.7 * Float(sin(2 * .pi * (45 * beat + 2.5 * (1 - exp(-30 * beat)))) * exp(-beat * 9))
+    }
+
     @Test func subHitsOnEveryKick() throws {
-        let kick = Self.kickTrack(gain: 0.7)
-        let trace = try speakerTrace(seconds: 8) { t in let v = kick(t); return (v, v) }
+        let trace = try speakerTrace(seconds: 8) { t in let v = Self.lowKick(t); return (v, v) }
         let hits = Int(trace.last!.hitCount[SpeakerLevels.Speaker.sub])
         // 16 kicks at 120 BPM.
         #expect(hits >= 14 && hits <= 17, "\(hits) hits")
@@ -200,6 +205,55 @@ struct VisualizerTests {
         }
         let late = trace.suffix(150).map(\.centre)
         #expect(late.max()! - late.min()! > 0.6, "swing \(late.max()! - late.min()!)")
+    }
+
+    // The cases the speaker test tracks showed leaking, played on the real system.
+
+    /// The test tracks' envelope: a 4 ms attack, then an exponential decay, `every` seconds.
+    private static func pulse(_ t: Double, every: Double, decay: Double) -> Float {
+        let phase = t.truncatingRemainder(dividingBy: every)
+        return Float(exp(-phase / decay) * min(1, phase / 0.004))
+    }
+
+    /// 25 Hz bursts (track 5): the sub's alone; each burst's onset mustn't flash the centre.
+    @Test func lowBurstsStayInTheSub() throws {
+        let trace = try speakerTrace(seconds: 6) { t in
+            let v = Self.tone(25, t, 0.63) * Self.pulse(t, every: 1, decay: 0.45)
+            return (v, v)
+        }
+        let late = trace.suffix(300)
+        #expect(late.map(\.sub).max()! > 0.8)
+        #expect(late.map(\.centre).max()! < 0.25, "C up to \(late.map(\.centre).max()!)")
+        #expect(late.map(\.sub21).max()! > 0.8 && late.map(\.leftMain).max()! < 0.25)
+    }
+
+    /// 50 Hz on the left only (track 6): the left front's; the sub only gets its leftover
+    /// below the fronts' 40 Hz crossover, so it stays dim, and the centre dark.
+    @Test func lowPannedLeftStaysInTheFront() throws {
+        let s = try speakers { t in (Self.tone(50, t), 0) }
+        #expect(s.frontLeft > 0.6, "FL \(s.frontLeft)")
+        #expect(s.sub < 0.3, "sub \(s.sub)")
+        #expect(s.centre < 0.1, "C \(s.centre)")
+    }
+
+    /// 68 Hz (track 7's sweep): past both sub low-passes, so the sub is dark and the centre lit.
+    @Test func subIsDarkAbove60Hz() throws {
+        let s = try speakers { t in let v = Self.tone(68, t); return (v, v) }
+        #expect(s.sub < 0.1, "sub \(s.sub)")
+        #expect(s.sub21 < 0.1, "2.1 sub \(s.sub21)")
+        #expect(s.centre > 0.6, "C \(s.centre)")
+    }
+
+    /// A voice panned nearly all the way left (track 8: the right 26 dB down) is the left
+    /// front's alone; 13 dB down, the right front only glows.
+    @Test func nearlyPannedStaysOnItsSide() throws {
+        let far = try speakers { t in let v = Self.tone(1000, t); return (v, v * 0.05) }
+        #expect(far.frontLeft > 0.8)
+        #expect(far.centre < 0.1 && far.frontRight < 0.1, "C \(far.centre), FR \(far.frontRight)")
+        #expect(far.right < 0.1, "2.0 R \(far.right)")
+        let near = try speakers { t in let v = Self.tone(1000, t); return (v, v * 0.22) }
+        #expect(near.frontLeft > 0.8)
+        #expect(near.frontRight < 0.3 && near.centre < 0.1, "FR \(near.frontRight), C \(near.centre)")
     }
 
     @Test func silenceLightsNoSpeaker() throws {
