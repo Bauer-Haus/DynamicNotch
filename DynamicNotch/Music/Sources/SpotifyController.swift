@@ -5,18 +5,19 @@
 //  Music source for Spotify, through AppleScript.
 //
 
-import Foundation
 import Combine
 import SwiftUI
 
-class SpotifyController: MediaControllerProtocol {
-    func setFavorite(_ favorite: Bool) async {
-        //Placeholder
-    }
+class SpotifyController: ScriptablePlayer {
+    static let scriptName = "Spotify"
+    static let bundleID = PlayerScript.spotifyBundleID
+
+    /// Spotify has no favourites to script.
+    func setFavorite(_ favorite: Bool) async {}
     
     // MARK: - Properties
     @Published private var playbackState: PlaybackState = PlaybackState(
-        bundleIdentifier: "com.spotify.client"
+        bundleIdentifier: SpotifyController.bundleID
     )
     
     var playbackStatePublisher: AnyPublisher<PlaybackState, Never> {
@@ -38,22 +39,10 @@ class SpotifyController: MediaControllerProtocol {
     private var artworkFetchTask: Task<Void, Never>?
     
     init() {
-        setupPlaybackStateChangeObserver()
+        notificationTask = refreshOnNotification("com.spotify.client.PlaybackStateChanged")
         Task {
             if isActive() {
                 await updatePlaybackInfo()
-            }
-        }
-    }
-    
-    private func setupPlaybackStateChangeObserver() {
-        notificationTask = Task { @Sendable [weak self] in
-            let notifications = DistributedNotificationCenter.default().notifications(
-                named: NSNotification.Name("com.spotify.client.PlaybackStateChanged")
-            )
-            
-            for await _ in notifications {
-                await self?.updatePlaybackInfo()
             }
         }
     }
@@ -64,33 +53,21 @@ class SpotifyController: MediaControllerProtocol {
     }
     
     // MARK: - Protocol Implementation
-    func play() async { await executeCommand("play") }
-    func pause() async { await executeCommand("pause") }
-    func togglePlay() async { await executeCommand("playpause") }
-    func nextTrack() async { await executeCommand("next track") }
+    // play, pause, togglePlay, nextTrack, setVolume and isActive: see ScriptablePlayer.
     func previousTrack() async {
-        await executeAndRefresh("previous track")
+        await tellAndRefresh("previous track", after: commandUpdateDelay)
     }
     
     func seek(to time: Double) async {
-        await executeAndRefresh("set player position to \(time)")
+        await tellAndRefresh("set player position to \(time)", after: commandUpdateDelay)
     }
     
     func toggleShuffle() async {
-        await executeAndRefresh("set shuffling to not shuffling")
+        await tellAndRefresh("set shuffling to not shuffling", after: commandUpdateDelay)
     }
     
     func toggleRepeat() async {
-        await executeAndRefresh("set repeating to not repeating")
-    }
-    
-    func setVolume(_ level: Double) async {
-        // The notch already shows the new level; no status query after each slider step.
-        try? await AppleScriptHelper.executeVoid(PlayerScript.setVolume(level, app: "Spotify"))
-    }
-    
-    func isActive() -> Bool {
-        NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == playbackState.bundleIdentifier }
+        await tellAndRefresh("set repeating to not repeating", after: commandUpdateDelay)
     }
     
     func updatePlaybackInfo() async {
@@ -109,7 +86,7 @@ class SpotifyController: MediaControllerProtocol {
         let artworkURL = descriptor.atIndex(10)?.stringValue ?? ""
         
         var state = PlaybackState(
-            bundleIdentifier: "com.spotify.client",
+            bundleIdentifier: Self.bundleID,
             isPlaying: isPlaying,
             title: currentTrack,
             artist: currentTrackArtist,
@@ -128,7 +105,7 @@ class SpotifyController: MediaControllerProtocol {
             state.artwork = existingArtwork
         }
 
-    playbackState = state
+        playbackState = state
 
         if !artworkURL.isEmpty, let url = URL(string: artworkURL) {
             guard artworkURL != lastArtworkURL || state.artwork == nil else { return }
@@ -150,17 +127,6 @@ class SpotifyController: MediaControllerProtocol {
     }
     
 // MARK: - Private Methods
-    
-    private func executeCommand(_ command: String) async {
-        let script = "tell application \"Spotify\" to \(command)"
-        try? await AppleScriptHelper.executeVoid(script)
-    }
-
-    private func executeAndRefresh(_ command: String) async {
-        await executeCommand(command)
-        try? await Task.sleep(for: commandUpdateDelay)
-        await updatePlaybackInfo()
-    }
     
     private func fetchPlaybackInfoAsync() async throws -> NSAppleEventDescriptor? {
         let script = """

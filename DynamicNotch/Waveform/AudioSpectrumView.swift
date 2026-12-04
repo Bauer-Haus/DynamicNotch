@@ -7,9 +7,7 @@
 //
 
 import Accelerate
-import AppKit
 import AudioToolbox
-import Cocoa
 import CoreAudio
 import SwiftUI
 

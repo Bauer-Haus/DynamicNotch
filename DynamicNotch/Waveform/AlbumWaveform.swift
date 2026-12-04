@@ -5,7 +5,6 @@
 //  The waveform with the blurred album art showing through its bars.
 //
 
-import Defaults
 import SwiftUI
 
 /// The live waveform with the blurred album art showing through its bars, as on the

@@ -27,9 +27,6 @@ struct MusicSettings: View {
                 } label: {
                     SettingsLabel("Music source", symbol: "music.note", color: .pink)
                 }
-                .onChange(of: mediaController) {
-                    NotificationCenter.default.post(name: .mediaControllerChanged, object: nil)
-                }
             } footer: {
                 if !MusicManager.shared.isNowPlayingDeprecated {
                     Text("Now Playing works with every music and video app.")

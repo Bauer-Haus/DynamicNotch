@@ -5,7 +5,6 @@
 //  Trackpad swipe gestures on the notch.
 //
 
-import AppKit
 import SwiftUI
 
 enum PanDirection {

@@ -7,7 +7,6 @@
 
 import AppKit
 import Combine
-import Foundation
 
 final class NowPlayingController: ObservableObject, MediaControllerProtocol {
     func updatePlaybackInfo() async {

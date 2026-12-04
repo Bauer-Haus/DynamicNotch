@@ -5,7 +5,6 @@
 //  The springs used when the notch opens and closes.
 //
 
-import Foundation
 import SwiftUI
 
 

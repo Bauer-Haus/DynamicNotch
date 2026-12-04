@@ -148,10 +148,6 @@ struct NotchSettings: View {
                     settingsFooter("The island is always Apple's size, closed and open.")
                 }
             }
-            .onChange(of: notchHeightMode) { postHeightChange() }
-            .onChange(of: notchHeight) { postHeightChange() }
-            .onChange(of: nonNotchHeightMode) { postHeightChange() }
-            .onChange(of: nonNotchHeight) { postHeightChange() }
 
             // The island is always Apple's size, so this is the notch's alone.
             Section {
@@ -210,9 +206,5 @@ struct NotchSettings: View {
         } label: {
             SettingsLabel(title, symbol: symbol, color: color)
         }
-    }
-
-    private func postHeightChange() {
-        NotificationCenter.default.post(name: .notchHeightChanged, object: nil)
     }
 }

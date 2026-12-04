@@ -5,7 +5,6 @@
 //  The black rounded bottom screen corners that match the top ones.
 //
 
-import Cocoa
 import SkyLightWindow
 import Defaults
 import Combine
@@ -54,7 +53,7 @@ final class ScreenCornerMasks {
         }
         windows = []
         guard Defaults[.roundBottomScreenCorners] else { return }
-        for screen in NSScreen.screens where screen.safeAreaInsets.top > 0 {
+        for screen in NSScreen.screens where screen.hasCameraNotch {
             let radius = Self.cornerRadius(on: screen)
             guard radius > 0 else { continue }
             let size = (radius * Self.maskSizeFactor).rounded(.up)

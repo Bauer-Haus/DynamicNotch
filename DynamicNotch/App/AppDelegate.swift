@@ -11,19 +11,24 @@ import Combine
 import Defaults
 import SwiftUI
 
+@MainActor
 class AppDelegate: NSObject, NSApplicationDelegate {
-    var statusItem: NSStatusItem?
     var windows: [String: NSWindow] = [:] // UUID -> NSWindow
     var viewModels: [String: NotchViewModel] = [:] // UUID -> NotchViewModel
     var window: NSWindow?
     let vm: NotchViewModel = .init()
-    @ObservedObject var coordinator = NotchCoordinator.shared
-    var timer: Timer?
+    let coordinator = NotchCoordinator.shared
     private var previousLayout: ScreenLayout?
     private var onboardingWindowController: NSWindowController?
-    private var screenLockedObserver: Any?
-    private var screenUnlockedObserver: Any?
+    private var lockObservers: [Any] = []
+    private var settingObservers: Set<AnyCancellable> = []
     private var isScreenLocked: Bool = false
+
+    /// The notch windows showing now: one per screen, or the one on the chosen screen.
+    private var notchWindows: [NotchWindow] {
+        let all = Defaults[.showOnAllDisplays] ? Array(windows.values) : [window].compactMap { $0 }
+        return all.compactMap { $0 as? NotchWindow }
+    }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         return false
@@ -31,19 +36,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         NotificationCenter.default.removeObserver(self)
-        if let observer = screenLockedObserver {
-            DistributedNotificationCenter.default().removeObserver(observer)
-            screenLockedObserver = nil
-        }
-        if let observer = screenUnlockedObserver {
-            DistributedNotificationCenter.default().removeObserver(observer)
-            screenUnlockedObserver = nil
-        }
+        lockObservers.forEach(DistributedNotificationCenter.default().removeObserver)
+        lockObservers = []
+        settingObservers = []
         MusicManager.shared.destroy()
         cleanupWindows()
     }
 
-    @MainActor
     func onScreenLocked(_ notification: Notification) {
         isScreenLocked = true
         if !Defaults[.showOnLockScreen] {
@@ -53,7 +52,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    @MainActor
     func onScreenUnlocked(_ notification: Notification) {
         isScreenLocked = false
         if !Defaults[.showOnLockScreen] {
@@ -63,62 +61,37 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
     
-    @MainActor
     private func enableSkyLightOnAllWindows() {
-        if Defaults[.showOnAllDisplays] {
-            windows.values.forEach { window in
-                if let skyWindow = window as? NotchWindow {
-                    skyWindow.enableSkyLight()
-                }
-            }
-        } else {
-            if let skyWindow = window as? NotchWindow {
-                skyWindow.enableSkyLight()
-            }
-        }
+        notchWindows.forEach { $0.enableSkyLight() }
     }
     
-    @MainActor
     private func disableSkyLightOnAllWindows() {
         // Delay disabling SkyLight to avoid flicker during unlock transition
-        Task {
+        Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(150))
-            await MainActor.run {
-                if Defaults[.showOnAllDisplays] {
-                    self.windows.values.forEach { window in
-                        if let skyWindow = window as? NotchWindow {
-                            skyWindow.disableSkyLight()
-                        }
-                    }
-                } else {
-                    if let skyWindow = self.window as? NotchWindow {
-                        skyWindow.disableSkyLight()
-                    }
-                }
-            }
+            self.notchWindows.forEach { $0.disableSkyLight() }
         }
     }
 
+    /// Closes the notch windows of the current display mode (`shouldInvert`: of the mode
+    /// just left, after "Show on every display" changed).
     private func cleanupWindows(shouldInvert: Bool = false) {
         let shouldCleanupMulti = shouldInvert ? !Defaults[.showOnAllDisplays] : Defaults[.showOnAllDisplays]
         
         if shouldCleanupMulti {
-            windows.values.forEach { window in
-                window.close()
-                NotchSpaceManager.shared.notchSpace.windows.remove(window)
-            }
+            windows.values.forEach(closeNotchWindow)
             windows.removeAll()
             viewModels.removeAll()
         } else if let window = window {
-            window.close()
-            NotchSpaceManager.shared.notchSpace.windows.remove(window)
+            closeNotchWindow(window)
             self.window = nil
         }
     }
 
-
-
-
+    private func closeNotchWindow(_ window: NSWindow) {
+        window.close()
+        NotchSpaceManager.shared.notchSpace.windows.remove(window)
+    }
 
     private func createNotchWindow(for screen: NSScreen, with viewModel: NotchViewModel) -> NSWindow {
         let rect = NSRect(x: 0, y: 0, width: windowSize.width, height: windowSize.height)
@@ -144,7 +117,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         return window
     }
 
-    @MainActor
     private func positionWindow(_ window: NSWindow, on screen: NSScreen, changeAlpha: Bool = false) {
         if changeAlpha {
             window.alphaValue = 0
@@ -174,7 +146,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let center = DistributedNotificationCenter.default()
         center.addObserver(forName: Self.takeOverNotification, object: nil, queue: .main) { note in
             guard let sender = note.object as? String, sender != ownPID else { return }
-            NSApp.terminate(nil)
+            MainActor.assumeIsolated { NSApp.terminate(nil) }
         }
         center.postNotificationName(Self.takeOverNotification, object: ownPID, userInfo: nil, deliverImmediately: true)
 
@@ -225,61 +197,28 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        NotificationCenter.default.addObserver(
-            forName: Notification.Name.notchHeightChanged, object: nil, queue: nil
-        ) { [weak self] _ in
-            Task { @MainActor in
-                self?.adjustWindowPosition()
-            }
-        }
+        observeSettings()
 
-        NotificationCenter.default.addObserver(
-            forName: Notification.Name.automaticallySwitchDisplayChanged, object: nil, queue: nil
-        ) { [weak self] _ in
-            guard let self = self, let window = self.window else { return }
-            Task { @MainActor in
-                window.alphaValue = self.coordinator.selectedScreenUUID == self.coordinator.preferredScreenUUID ? 1 : 0
-            }
-        }
-
-        NotificationCenter.default.addObserver(
-            forName: Notification.Name.showOnAllDisplaysChanged, object: nil, queue: nil
-        ) { [weak self] _ in
-            Task { @MainActor in
-                guard let self = self else { return }
-                self.cleanupWindows(shouldInvert: true)
-                self.adjustWindowPosition(changeAlpha: true)
-            }
-        }
-
-        // Use closure-based observers for DistributedNotificationCenter and keep tokens for removal
-        screenLockedObserver = DistributedNotificationCenter.default().addObserver(
-            forName: NSNotification.Name(rawValue: "com.apple.screenIsLocked"),
-            object: nil, queue: .main) { [weak self] notification in
+        // The lock screen, from the system's distributed notifications.
+        let lockEvents: [(String, @MainActor @Sendable (AppDelegate, Notification) -> Void)] = [
+            ("com.apple.screenIsLocked", { $0.onScreenLocked($1) }),
+            ("com.apple.screenIsUnlocked", { $0.onScreenUnlocked($1) }),
+        ]
+        lockObservers = lockEvents.map { name, handler in
+            DistributedNotificationCenter.default().addObserver(
+                forName: NSNotification.Name(name), object: nil, queue: .main
+            ) { [weak self] notification in
                 Task { @MainActor in
-                    self?.onScreenLocked(notification)
+                    guard let self else { return }
+                    handler(self, notification)
                 }
+            }
         }
-
-        screenUnlockedObserver = DistributedNotificationCenter.default().addObserver(
-            forName: NSNotification.Name(rawValue: "com.apple.screenIsUnlocked"),
-            object: nil, queue: .main) { [weak self] notification in
-                Task { @MainActor in
-                    self?.onScreenUnlocked(notification)
-                }
-        }
-
-
 
         if !Defaults[.showOnAllDisplays] {
-            let viewModel = self.vm
-            let window = createNotchWindow(
-                for: NSScreen.main ?? NSScreen.screens.first!, with: viewModel)
-            self.window = window
-            adjustWindowPosition(changeAlpha: true)
-        } else {
-            adjustWindowPosition(changeAlpha: true)
+            window = createNotchWindow(for: NSScreen.main ?? NSScreen.screens.first!, with: vm)
         }
+        adjustWindowPosition(changeAlpha: true)
 
 
         if coordinator.firstLaunch {
@@ -297,8 +236,32 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         previousLayout = .current
     }
 
-    func deviceHasNotch() -> Bool {
-        NSScreen.screens.contains { $0.safeAreaInsets.top > 0 }
+    /// Settings that move or rebuild the notch windows, observed here so the Settings
+    /// window only has to change the value.
+    private func observeSettings() {
+        func onChange(_ keys: [Defaults._AnyKey], _ action: @escaping @MainActor (AppDelegate) -> Void) {
+            Defaults.publisher(keys: keys, options: [])
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        action(self)
+                    }
+                }
+                .store(in: &settingObservers)
+        }
+
+        onChange([.notchHeightMode, .notchHeight, .nonNotchHeightMode, .nonNotchHeight]) {
+            $0.adjustWindowPosition()
+        }
+        onChange([.automaticallySwitchDisplay]) { app in
+            app.window?.alphaValue =
+                app.coordinator.selectedScreenUUID == app.coordinator.preferredScreenUUID ? 1 : 0
+        }
+        onChange([.showOnAllDisplays]) { app in
+            app.cleanupWindows(shouldInvert: true)
+            app.adjustWindowPosition(changeAlpha: true)
+        }
     }
 
     @objc func screenConfigurationDidChange() {
@@ -320,10 +283,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
             // Remove windows for screens that no longer exist
             for uuid in windows.keys where !currentScreenUUIDs.contains(uuid) {
-                if let window = windows[uuid] {
-                    window.close()
-                    NotchSpaceManager.shared.notchSpace.windows.remove(window)
-                    windows.removeValue(forKey: uuid)
+                if let window = windows.removeValue(forKey: uuid) {
+                    closeNotchWindow(window)
                     viewModels.removeValue(forKey: uuid)
                 }
             }
@@ -342,13 +303,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
                 if let window = windows[uuid], let viewModel = viewModels[uuid] {
                     positionWindow(window, on: screen, changeAlpha: changeAlpha)
-
-                    // An open notch stays open at its new size.
-                    if viewModel.notchState == .closed {
-                        viewModel.close()
-                    } else {
-                        viewModel.refreshSizes()
-                    }
+                    viewModel.resizeInPlace()
                 }
             }
         } else {
@@ -376,31 +331,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
             if let window = window {
                 positionWindow(window, on: selectedScreen, changeAlpha: changeAlpha)
-
-                // An open notch used to shrink to the closed size here while staying open.
-                if vm.notchState == .closed {
-                    vm.close()
-                } else {
-                    vm.refreshSizes()
-                }
+                vm.resizeInPlace()
             }
         }
-    }
-
-    @objc func togglePopover(_ sender: Any?) {
-        if window?.isVisible == true {
-            window?.orderOut(nil)
-        } else {
-            window?.orderFrontRegardless()
-        }
-    }
-
-    @objc func showMenu() {
-        statusItem?.menu?.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
-    }
-
-    @objc func quitAction() {
-        NSApplication.shared.terminate(self)
     }
 
     private func showOnboardingWindow(step: OnboardingStep = .welcome) {
@@ -443,8 +376,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 extension Notification.Name {
+    /// The display chosen in Settings changed (it's not a Defaults key, so it's posted).
     static let selectedScreenChanged = Notification.Name("SelectedScreenChanged")
-    static let notchHeightChanged = Notification.Name("NotchHeightChanged")
-    static let showOnAllDisplaysChanged = Notification.Name("showOnAllDisplaysChanged")
-    static let automaticallySwitchDisplayChanged = Notification.Name("automaticallySwitchDisplayChanged")
 }

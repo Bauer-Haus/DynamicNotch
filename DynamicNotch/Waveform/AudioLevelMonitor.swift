@@ -7,7 +7,6 @@
 //
 
 import AppKit
-import Foundation
 import os
 
 /// Time for the monitor: real in the app, simulated in tests.

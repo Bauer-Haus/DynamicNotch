@@ -6,8 +6,6 @@
 //
 
 import AVKit
-import Combine
-import Defaults
 import SwiftUI
 
 /// The output picker (AirPlay, speakers, headphones). macOS's picker draws a small fixed-size

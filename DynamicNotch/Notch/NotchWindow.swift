@@ -5,7 +5,6 @@
 //  The borderless panel the notch lives in, kept above other windows and on every Space.
 //
 
-import Cocoa
 import SkyLightWindow
 import Defaults
 import Combine

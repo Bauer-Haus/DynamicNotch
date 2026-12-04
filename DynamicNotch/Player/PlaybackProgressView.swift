@@ -6,8 +6,6 @@
 //
 
 import AVKit
-import Combine
-import Defaults
 import SwiftUI
 
 /// Elapsed time, a full-width progress bar and the time remaining, like the iPhone.

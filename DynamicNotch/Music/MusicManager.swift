@@ -6,7 +6,6 @@
 //  whichever music source is chosen. Buttons go through here.
 //
 
-import AppKit
 import Combine
 import Defaults
 import SwiftUI
@@ -136,8 +135,10 @@ class MusicManager: ObservableObject {
 
     // MARK: - Initialization
     init() {
-        // Listen for changes to the default controller preference
-        NotificationCenter.default.publisher(for: Notification.Name.mediaControllerChanged)
+        // A new music source in Settings or onboarding takes over straight away.
+        Defaults.publisher(.mediaController, options: [])
+            .removeDuplicates { $0.newValue == $1.newValue }
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.setActiveControllerBasedOnPreference()
             }

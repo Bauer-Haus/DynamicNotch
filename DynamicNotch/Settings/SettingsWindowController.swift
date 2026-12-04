@@ -5,9 +5,7 @@
 //  Opens and manages the Settings window.
 //
 
-import AppKit
 import SwiftUI
-import Defaults
 
 class SettingsWindowController: NSWindowController {
     static let shared = SettingsWindowController()

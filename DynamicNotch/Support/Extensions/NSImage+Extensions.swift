@@ -7,9 +7,6 @@
 //
 
 import SwiftUI
-import AppKit
-import Cocoa
-import Foundation
 import CoreGraphics
 import ImageIO
 

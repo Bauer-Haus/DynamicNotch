@@ -7,7 +7,6 @@
 //
 
 import Defaults
-import Foundation
 import SwiftUI
 
 let downloadSneakSize: CGSize = .init(width: 65, height: 1)
@@ -111,7 +110,7 @@ enum NotchStyle: Equatable {
         // Apple's at the same Retina scale (move it off the camera with -debugIslandOffsetX).
         if UserDefaults.standard.bool(forKey: "debugForceIsland") { return .island }
         #endif
-        let hasNotch = (notchScreen(screenUUID)?.safeAreaInsets.top ?? 0) > 0
+        let hasNotch = notchScreen(screenUUID)?.hasCameraNotch ?? false
         return resolve(screenHasNotch: hasNotch, setting: Defaults[.externalDisplayStyle])
     }
 }
@@ -226,19 +225,19 @@ struct AlbumArtShape: Shape {
         }
 
         // Check if the Mac has a notch
-        if screen.safeAreaInsets.top > 0 {
+        if screen.hasCameraNotch {
             // This is a display WITH a notch - use notch height settings
             notchHeight = Defaults[.notchHeight]
             if Defaults[.notchHeightMode] == .matchRealNotchSize {
                 notchHeight = screen.safeAreaInsets.top
             } else if Defaults[.notchHeightMode] == .matchMenuBar {
-                notchHeight = screen.frame.maxY - screen.visibleFrame.maxY
+                notchHeight = screen.menuBarHeight
             }
         } else {
             // This is a display WITHOUT a notch - use non-notch height settings
             notchHeight = Defaults[.nonNotchHeight]
             if Defaults[.nonNotchHeightMode] == .matchMenuBar {
-                notchHeight = screen.frame.maxY - screen.visibleFrame.maxY
+                notchHeight = screen.menuBarHeight
             }
         }
     }

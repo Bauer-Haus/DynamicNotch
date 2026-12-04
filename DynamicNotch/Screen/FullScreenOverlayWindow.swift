@@ -5,7 +5,6 @@
 //  The borderless window the visualizer and Album Flow cover a display with.
 //
 
-import AppKit
 import SwiftUI
 
 /// A black, borderless window over a whole display, above the menu bar and the notch like a

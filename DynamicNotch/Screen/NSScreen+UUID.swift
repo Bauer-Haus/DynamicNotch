@@ -55,6 +55,12 @@ extension NSScreen {
         screens.first { $0.displayUUID == uuid }
     }
 
+    /// A camera notch at the top (the 2021-and-later MacBook Pro and Air).
+    var hasCameraNotch: Bool { safeAreaInsets.top > 0 }
+
+    /// The menu bar's height on this screen.
+    var menuBarHeight: CGFloat { frame.maxY - visibleFrame.maxY }
+
     /// UUID to NSScreen mapping for all connected screens.
     @MainActor static var screensByUUID: [String: NSScreen] {
         var result: [String: NSScreen] = [:]

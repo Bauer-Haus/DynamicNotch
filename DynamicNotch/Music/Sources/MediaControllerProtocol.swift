@@ -5,7 +5,6 @@
 //  What every music source (Now Playing, Apple Music, Spotify) must provide.
 //
 
-import Foundation
 import AppKit
 import Combine
 

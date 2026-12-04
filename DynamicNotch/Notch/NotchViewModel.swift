@@ -117,28 +117,22 @@ class NotchViewModel: NSObject, ObservableObject {
             .store(in: &cancellables)
     }
 
-    // Computed property for effective notch height
+    /// This notch's screen, if it's still connected.
+    private var screen: NSScreen? { screenUUID.flatMap { NSScreen.screen(withUUID: $0) } }
+
+    /// The closed height, or 0 while hidden by a full-screen app on a screen without a notch.
     var effectiveClosedNotchHeight: CGFloat {
-        let currentScreen = screenUUID.flatMap { NSScreen.screen(withUUID: $0) }
-        let noNotchAndFullscreen = hideOnClosed && (currentScreen?.safeAreaInsets.top ?? 0 <= 0 || currentScreen == nil)
+        let noNotchAndFullscreen = hideOnClosed && !(screen?.hasCameraNotch ?? false)
         return noNotchAndFullscreen ? 0 : closedNotchSize.height
     }
 
     /// A black strip under the closed notch down to the bottom of the menu bar, when the
     /// notch is shorter than the menu bar.
     var chinHeight: CGFloat {
-        guard let currentScreen = screenUUID.flatMap({ NSScreen.screen(withUUID: $0) }) else {
-            return 0
-        }
-
-        if notchState == .open || style == .island { return 0 }
-
-        let menuBarHeight = currentScreen.frame.maxY - currentScreen.visibleFrame.maxY
+        guard let screen, notchState == .closed, style == .notch else { return 0 }
         let currentHeight = effectiveClosedNotchHeight
-
         if currentHeight == 0 { return 0 }
-
-        return max(0, menuBarHeight - currentHeight)
+        return max(0, screen.menuBarHeight - currentHeight)
     }
 
     
@@ -206,14 +200,18 @@ class NotchViewModel: NSObject, ObservableObject {
     /// Closes the notch and opens the full-screen visualizer on this notch's display.
     func openVisualizer() {
         close()
-        let screen = screenUUID.flatMap { NSScreen.screen(withUUID: $0) }
         VisualizerWindowController.shared.show(on: screen)
     }
 
     /// Closes the notch and opens Album Flow on this notch's display.
     func openAlbumFlow() {
         close()
-        let screen = screenUUID.flatMap { NSScreen.screen(withUUID: $0) }
         AlbumFlowWindowController.shared.show(on: screen)
+    }
+
+    /// After the window moved or a size setting changed: a closed notch takes its new closed
+    /// size; an open one stays open at its new size.
+    func resizeInPlace() {
+        if notchState == .closed { close() } else { refreshSizes() }
     }
 }

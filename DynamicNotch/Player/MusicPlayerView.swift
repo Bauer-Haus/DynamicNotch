@@ -7,8 +7,6 @@
 //
 
 import AVKit
-import Combine
-import Defaults
 import SwiftUI
 
 struct MusicPlayerView: View {

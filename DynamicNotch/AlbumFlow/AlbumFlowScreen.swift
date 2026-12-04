@@ -6,7 +6,6 @@
 //  scroll bar, and the back of a turned-over cover listing its songs.
 //
 
-import AppKit
 import SwiftUI
 
 struct AlbumFlowScreen: View {

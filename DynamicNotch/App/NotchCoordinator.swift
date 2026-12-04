@@ -6,9 +6,7 @@
 //  current view.
 //
 
-import AppKit
 import Combine
-import Defaults
 import SwiftUI
 
 @MainActor

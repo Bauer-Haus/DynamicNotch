@@ -36,9 +36,6 @@ struct GeneralSettings: View {
                 Toggle(isOn: $showOnAllDisplays) {
                     SettingsLabel("Show on every display", symbol: "rectangle.on.rectangle", color: .blue)
                 }
-                .onChange(of: showOnAllDisplays) {
-                    NotificationCenter.default.post(name: .showOnAllDisplaysChanged, object: nil)
-                }
                 if !showOnAllDisplays {
                     Picker(selection: $coordinator.preferredScreenUUID) {
                         ForEach(screens, id: \.uuid) { screen in
@@ -51,9 +48,6 @@ struct GeneralSettings: View {
                         SettingsLabel(
                             "Use the main display when it's not connected",
                             symbol: "arrow.left.arrow.right", color: .blue)
-                    }
-                    .onChange(of: automaticallySwitchDisplay) {
-                        NotificationCenter.default.post(name: .automaticallySwitchDisplayChanged, object: nil)
                     }
                 }
             }
