@@ -76,7 +76,7 @@ struct NotchView: View {
     /// The closed island leaves the screen in a full-screen app, and (if set) while nothing
     /// is playing: there's no camera on an external display for an empty pill to hide.
     private var islandHidden: Bool {
-        guard vm.style == .island, !isOpen else { return false }
+        guard vm.style.isIsland, !isOpen else { return false }
         if vm.effectiveClosedNotchHeight == 0 { return true }
         return islandHidesWhenIdle && !hasMusic
     }

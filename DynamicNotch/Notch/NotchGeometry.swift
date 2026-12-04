@@ -18,7 +18,7 @@ struct NotchGeometry {
     /// The closed player (cover and waveform) is showing.
     var showsClosedPlayer: Bool
 
-    var isIsland: Bool { style == .island }
+    var isIsland: Bool { style.isIsland }
 
     /// Spacing between the closed island player's cover, middle and waveform.
     static let closedPlayerSpacing: CGFloat = 8
@@ -80,10 +80,10 @@ struct NotchGeometry {
     }
 
     /// Width between the closed cover and waveform: the camera notch, or on the island enough
-    /// to make Apple's 133 pt pill.
+    /// to make Apple's 133 pt pill (the capsule's 85 pt).
     var closedPlayerMiddleWidth: CGFloat {
         if isIsland {
-            return max(0, IslandSizes.playerWidth - IslandSizes.closedArtInset
+            return max(0, IslandSizes.playerWidth(for: style) - IslandSizes.closedArtInset
                 - IslandSizes.closedWaveformInset
                 - closedArtSize - waveformWidth - 2 * Self.closedPlayerSpacing)
         }

@@ -91,16 +91,28 @@ enum OpenNotchWidth: String, CaseIterable, Defaults.Serializable {
 enum ExternalDisplayStyle: String, CaseIterable, Defaults.Serializable {
     case notch
     case island
+    /// Apple's island, but narrower while playing: the cover beside the waveform.
+    case capsule
 }
 
-/// How one screen draws it: a notch hanging from the top edge, or a floating island.
+/// How one screen draws it: a notch hanging from the top edge, or a floating island (Apple's,
+/// or the capsule: the same island, narrower while playing).
 enum NotchStyle: Equatable {
     case notch
     case island
+    case capsule
+
+    /// The island or the capsule: both float below the top edge.
+    var isIsland: Bool { self != .notch }
 
     /// Screens with a camera notch always get the notch; others follow the setting.
     static func resolve(screenHasNotch: Bool, setting: ExternalDisplayStyle) -> NotchStyle {
-        screenHasNotch || setting == .notch ? .notch : .island
+        if screenHasNotch { return .notch }
+        switch setting {
+        case .notch: return .notch
+        case .island: return .island
+        case .capsule: return .capsule
+        }
     }
 
     /// The style for this screen (the main screen if nil) under the current setting.
@@ -125,6 +137,12 @@ enum IslandSizes {
     /// The closed pill with the cover and waveform: 133 x 33 pt. It grows 2 pt upwards: its
     /// bottom stays where the empty pill's is.
     static let playerWidth: CGFloat = 133
+    /// The capsule's closed pill with the cover and waveform: 85 pt, so the two sit together
+    /// (26 pt apart) instead of either side of a camera there isn't.
+    static let capsulePlayerWidth: CGFloat = 85
+    static func playerWidth(for style: NotchStyle) -> CGFloat {
+        style == .capsule ? capsulePlayerWidth : playerWidth
+    }
     static let playerHeight: CGFloat = 33
     /// Pill edge to the content, empty or playing.
     static let closedSideInset: CGFloat = 11
@@ -161,7 +179,7 @@ func openNotchSize(style: NotchStyle = .notch) -> CGSize {
     switch style {
     case .notch:
         return .init(width: Defaults[.openNotchWidth].islandWidth + 2 * notchTopCornerRadius, height: openNotchHeight)
-    case .island:
+    case .island, .capsule:
         return .init(width: IslandSizes.openWidth, height: IslandSizes.openHeight)
     }
 }
@@ -208,7 +226,7 @@ struct AlbumArtShape: Shape {
 }
 
 @MainActor func getClosedNotchSize(screenUUID: String? = nil) -> CGSize {
-    if NotchStyle.current(screenUUID: screenUUID) == .island {
+    if NotchStyle.current(screenUUID: screenUUID).isIsland {
         return .init(width: IslandSizes.idleWidth, height: IslandSizes.closedHeight)
     }
 

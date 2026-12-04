@@ -109,19 +109,21 @@ struct NotchSettings: View {
                 settingsFooter("A display with a camera notch always shows the notch.")
             }
 
-            // Displays without a notch: a notch hanging from the top edge, or the island.
+            // Displays without a notch: a notch hanging from the top edge, the island, or the
+            // capsule (the island, narrower while playing).
             Section {
                 Picker(selection: $externalDisplayStyle) {
                     Text("Notch").tag(ExternalDisplayStyle.notch)
                     Text("Dynamic Island").tag(ExternalDisplayStyle.island)
+                    Text("Capsule").tag(ExternalDisplayStyle.capsule)
                 } label: {
                     SettingsLabel(
                         "Show as",
-                        subtitle: "A notch from the top edge, or a floating island like the PROLED MacBook's.",
+                        subtitle: "A notch from the top edge, a floating island like the PROLED MacBook's, or a capsule: the island with the cover beside the waveform.",
                         symbol: "capsule.fill", color: .indigo)
                 }
                 .pickerStyle(.segmented)
-                if externalDisplayStyle == .island {
+                if externalDisplayStyle != .notch {
                     Toggle(isOn: $islandHidesWhenIdle) {
                         SettingsLabel(
                             "Hide the island when nothing is playing",
@@ -142,10 +144,15 @@ struct NotchSettings: View {
             } header: {
                 scopeHeader(
                     "External displays", symbol: "display",
-                    scope: externalDisplayStyle == .island ? "Dynamic Island" : "Notch")
+                    scope: LocalizedStringKey(externalDisplayScope))
             } footer: {
-                if externalDisplayStyle == .island {
+                switch externalDisplayStyle {
+                case .island:
                     settingsFooter("The island is always Apple's size, closed and open.")
+                case .capsule:
+                    settingsFooter("Apple's island, but 85 pt wide while playing instead of 133 pt, so the cover sits beside the waveform.")
+                case .notch:
+                    EmptyView()
                 }
             }
 
@@ -164,10 +171,19 @@ struct NotchSettings: View {
             } header: {
                 scopeHeader("Open notch", scope: "Notch")
             } footer: {
-                settingsFooter(externalDisplayStyle == .island
-                    ? "The MacBook display's notch. The Dynamic Island on external displays is always Apple's size."
-                    : "The notch on the MacBook display and on external displays.")
+                settingsFooter(externalDisplayStyle == .notch
+                    ? "The notch on the MacBook display and on external displays."
+                    : "The MacBook display's notch. The \(externalDisplayScope) on external displays is always Apple's size when open.")
             }
+        }
+    }
+
+    /// What the external displays show, as the section tags name it.
+    private var externalDisplayScope: String {
+        switch externalDisplayStyle {
+        case .notch: "Notch"
+        case .island: "Dynamic Island"
+        case .capsule: "Capsule"
         }
     }
 

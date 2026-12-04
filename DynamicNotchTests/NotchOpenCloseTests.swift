@@ -202,11 +202,13 @@ struct IslandTests {
     @Test func screensWithANotchAlwaysGetTheNotch() {
         #expect(NotchStyle.resolve(screenHasNotch: true, setting: .island) == .notch)
         #expect(NotchStyle.resolve(screenHasNotch: true, setting: .notch) == .notch)
+        #expect(NotchStyle.resolve(screenHasNotch: true, setting: .capsule) == .notch)
     }
 
     @Test func otherScreensFollowTheSetting() {
         #expect(NotchStyle.resolve(screenHasNotch: false, setting: .island) == .island)
         #expect(NotchStyle.resolve(screenHasNotch: false, setting: .notch) == .notch)
+        #expect(NotchStyle.resolve(screenHasNotch: false, setting: .capsule) == .capsule)
     }
 
     /// Apple's PROLED MacBook island: 285 x 152 pt open, whatever the notch's width setting.

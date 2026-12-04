@@ -15,8 +15,8 @@ struct NotchGeometryTests {
         NotchGeometry(style: .notch, isOpen: open, closedHeight: height, closedWidth: 185, showsClosedPlayer: playing)
     }
 
-    private func island(open: Bool = false, playing: Bool = true) -> NotchGeometry {
-        NotchGeometry(style: .island, isOpen: open, closedHeight: 31, closedWidth: 57.5, showsClosedPlayer: playing)
+    private func island(open: Bool = false, playing: Bool = true, style: NotchStyle = .island) -> NotchGeometry {
+        NotchGeometry(style: style, isOpen: open, closedHeight: 31, closedWidth: 57.5, showsClosedPlayer: playing)
     }
 
     @Test func closedNotchCoverAndWaveformSit6PtInFromTopAndBottom() {
@@ -50,12 +50,31 @@ struct NotchGeometryTests {
         #expect(island(open: true).bottomCornerRadius == IslandSizes.openCornerRadius)
     }
 
-    @Test func closedIslandPlayerIsApples133PtPill() {
-        let g = island()
-        let width = g.closedArtLeading + g.closedArtSize + NotchGeometry.closedPlayerSpacing
+    private func closedPlayerWidth(_ g: NotchGeometry) -> CGFloat {
+        g.closedArtLeading + g.closedArtSize + NotchGeometry.closedPlayerSpacing
             + g.closedPlayerMiddleWidth + NotchGeometry.closedPlayerSpacing + g.waveformWidth
             + g.closedWaveformTrailing + 2 * g.horizontalInset
-        #expect(abs(width - IslandSizes.playerWidth) < 0.001)
+    }
+
+    @Test func closedIslandPlayerIsApples133PtPill() {
+        #expect(abs(closedPlayerWidth(island()) - IslandSizes.playerWidth) < 0.001)
+    }
+
+    @Test func closedCapsulePlayerIs85PtWithTheCoverBesideTheWaveform() {
+        let g = island(style: .capsule)
+        #expect(abs(closedPlayerWidth(g) - IslandSizes.capsulePlayerWidth) < 0.001)
+        // Cover to waveform: about 26 pt, not the island's 74.
+        let gap = 2 * NotchGeometry.closedPlayerSpacing + g.closedPlayerMiddleWidth
+        #expect(abs(gap - 26.15) < 0.01)
+    }
+
+    @Test func capsuleIsTheIslandApartFromItsPlayingWidth() {
+        let capsule = island(style: .capsule), apple = island()
+        #expect(capsule.isIsland)
+        #expect(capsule.islandClosedHeight == apple.islandClosedHeight)
+        #expect(capsule.topGap == apple.topGap)
+        #expect(island(playing: false, style: .capsule).idleContentWidth == island(playing: false).idleContentWidth)
+        #expect(openNotchSize(style: .capsule) == openNotchSize(style: .island))
     }
 
     @Test func islandFloatsBelowTheTopEdge() {

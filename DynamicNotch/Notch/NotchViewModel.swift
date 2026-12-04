@@ -142,7 +142,7 @@ class NotchViewModel: NSObject, ObservableObject {
             
             // The island floats below the top edge; the gap above it counts too, so pushing
             // the pointer to the top of the screen still reaches it.
-            let gap = style == .island ? IslandSizes.topGap(open: notchState == .open) : 0
+            let gap = style.isIsland ? IslandSizes.topGap(open: notchState == .open) : 0
             let baseY = frame.maxY - gap - notchSize.height
             let baseX = frame.midX - notchSize.width / 2
             
