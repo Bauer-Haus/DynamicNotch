@@ -5,6 +5,12 @@
 //  The now-playing hub: the current song, artwork, playback state and lyrics, from
 //  whichever music source is chosen. Buttons go through here.
 //
+//  Split by concern:
+//    MusicManager.swift           state, choosing the source, taking in its reports
+//    MusicManager+Controls.swift  buttons, and showing their result before the player confirms
+//    MusicManager+Artwork.swift   the cover: decoding, the app-icon fallback, the backdrop
+//    MusicManager+Lyrics.swift    fetching lyrics and the line being sung
+//
 
 import Combine
 import Defaults
@@ -14,12 +20,6 @@ let defaultImage: NSImage = .init(
     systemSymbolName: "heart.fill",
     accessibilityDescription: "Album Art"
 )!
-
-/// A value the notch shows straight after a button press, until the player confirms it.
-struct PendingValue<T: Equatable>: Equatable {
-    var value: T
-    var until: Date
-}
 
 @MainActor
 class MusicManager: ObservableObject {
@@ -33,8 +33,8 @@ class MusicManager: ObservableObject {
     public private(set) var isNowPlayingDeprecated: Bool = false
     private let mediaChecker = MediaChecker()
 
-    // Active controller
-    private var activeController: (any MediaControllerProtocol)?
+    /// The music source in use. Read by the other MusicManager files.
+    private(set) var activeController: (any MediaControllerProtocol)?
 
     // Published properties for UI
     @Published var songTitle: String = "I'm Handsome"
@@ -57,81 +57,50 @@ class MusicManager: ObservableObject {
     @Published var repeatMode: RepeatMode = .off
     @Published var volume: Double = 0.5
     @Published var volumeControlSupported: Bool = true
-    @Published var usingAppIconForArtwork: Bool = false
     @Published var currentLyrics: String = ""
     @Published var isFetchingLyrics: Bool = false
     @Published var syncedLyrics: [(time: Double, text: String)] = []
     @Published var canFavoriteTrack: Bool = false
     @Published var isFavoriteTrack: Bool = false
 
-    private var artworkData: Data? = nil
+    // MARK: Shared with the other MusicManager files
+    // (Swift extensions can't add stored properties, so these can't be private.)
+
+    // Artwork
+    var artworkData: Data? = nil
     /// Shows the app icon if a new track's artwork doesn't arrive within `artworkWait`.
-    private var appIconFallback: Task<Void, Never>?
+    var appIconFallback: Task<Void, Never>?
     nonisolated static let artworkWait: TimeInterval = 1.5
+    /// The song the current artwork belongs to.
+    var lastArtworkTitle: String = "I'm Handsome"
+    var lastArtworkArtist: String = "Me"
+    var lastArtworkAlbum: String = "Self Love"
+    var lastArtworkBundleIdentifier: String? = nil
 
-    // Store last values at the time artwork was changed
-    private var lastArtworkTitle: String = "I'm Handsome"
-    private var lastArtworkArtist: String = "Me"
-    private var lastArtworkAlbum: String = "Self Love"
-    private var lastArtworkBundleIdentifier: String? = nil
-
-    // MARK: Instant feedback
-    // Controls change the notch at once; the player's own report follows 30-250 ms later.
-    // Until it confirms (or `optimisticHold` passes), reports that still show the old value
-    // are stale and ignored, so the button doesn't flick back.
+    // Instant feedback: see MusicManager+Controls.
     nonisolated static let optimisticHold: TimeInterval = 1.5
-    private var pendingPlaying: PendingValue<Bool>?
-    private var pendingShuffle: PendingValue<Bool>?
-    private var pendingRepeat: PendingValue<RepeatMode>?
-    private var pendingFavorite: PendingValue<Bool>?
-    private var pendingVolume: PendingValue<Int>?
+    var pendingPlaying: PendingValue<Bool>?
+    var pendingShuffle: PendingValue<Bool>?
+    var pendingRepeat: PendingValue<RepeatMode>?
+    var pendingFavorite: PendingValue<Bool>?
+    var pendingVolume: PendingValue<Int>?
     /// The player's last report, and a check that falls back to it if a press is never
     /// confirmed (player not running, command ignored).
-    private var lastReportedState: PlaybackState?
-    private var confirmationCheck: Task<Void, Never>?
+    var lastReportedState: PlaybackState?
+    var confirmationCheck: Task<Void, Never>?
     /// A position just shown for a skip or seek: older reports that disagree are ignored until
     /// the player confirms it or `until` passes. (Re-applying the last report to confirm a
     /// play press used to put the bar back on the old time for ~1 s.)
-    private var pendingPosition: (position: TimeInterval, at: Date, until: Date)?
-    private static let positionHold: TimeInterval = 2.5
+    var pendingPosition: (position: TimeInterval, at: Date, until: Date)?
+    static let positionHold: TimeInterval = 2.5
     /// Latest volume waiting to be sent; only the newest matters while dragging.
-    private var volumeTarget: Double?
-    private var volumeSending = false
+    var volumeTarget: Double?
+    var volumeSending = false
 
-    private func scheduleConfirmationCheck() {
-        confirmationCheck?.cancel()
-        confirmationCheck = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(Self.optimisticHold + 0.1))
-            guard let self, !Task.isCancelled else { return }
-            self.forceUpdate()
-            if let last = self.lastReportedState { self.updateFromPlaybackState(last) }
-        }
-    }
-
-    /// What to show for a value the player just reported, given a recent button press.
-    nonisolated static func reconcile<T: Equatable>(
-        reported: T, pending: PendingValue<T>?, now: Date
-    ) -> (shown: T, pending: PendingValue<T>?) {
-        guard let pending, now < pending.until else { return (reported, nil) }
-        if reported == pending.value { return (reported, nil) }   // confirmed
-        return (pending.value, pending)                           // stale report
-    }
-
-    /// Repeat after one press: Spotify only has off and all; the others cycle off, all, one.
-    nonisolated static func nextRepeatMode(after mode: RepeatMode, offAndAllOnly: Bool) -> RepeatMode {
-        if offAndAllOnly { return mode == .off ? .all : .off }
-        switch mode {
-        case .off: return .all
-        case .all: return .one
-        case .one: return .off
-        }
-    }
-
-    @Published var isFlipping: Bool = false
-    private var flipWorkItem: DispatchWorkItem?
-
-    @Published var isTransitioning: Bool = false
-    private var transitionWorkItem: DispatchWorkItem?
+    // Lyrics
+    var lyricsTask: Task<Void, Never>?
+    /// Title + artist the current lyrics belong to, so artwork-only updates don't refetch.
+    var lyricsKey: String?
 
     // MARK: - Initialization
     init() {
@@ -174,16 +143,14 @@ class MusicManager: ObservableObject {
     public func destroy() {
         debounceIdleTask?.cancel()
         lyricsTask?.cancel()
+        appIconFallback?.cancel()
+        confirmationCheck?.cancel()
         cancellables.removeAll()
         controllerCancellables.removeAll()
-        flipWorkItem?.cancel()
-        transitionWorkItem?.cancel()
-
-        // Release active controller
         activeController = nil
     }
 
-    // MARK: - Setup Methods
+    // MARK: - Choosing the source
     private func createController(for type: MediaControllerType) -> (any MediaControllerProtocol)? {
         // Cleanup previous controller
         if activeController != nil {
@@ -240,41 +207,17 @@ class MusicManager: ObservableObject {
     }
 
     private func setActiveController(_ controller: any MediaControllerProtocol) {
-        // Cancel any existing flip animation
-        flipWorkItem?.cancel()
-
-        // Set new active controller
         activeController = controller
-        
-        self.canFavoriteTrack = controller.supportsFavorite
-
-        // Get current state from active controller
+        canFavoriteTrack = controller.supportsFavorite
         forceUpdate()
     }
 
-    // MARK: - Update Methods
-    @MainActor
-    private func updateFromPlaybackState(_ reported: PlaybackState) {
+    // MARK: - Taking in the player's reports
+    func updateFromPlaybackState(_ reported: PlaybackState) {
         lastReportedState = reported
-        var state = reported
         let now = Date()
-        let playing = Self.reconcile(reported: state.isPlaying, pending: pendingPlaying, now: now)
-        state.isPlaying = playing.shown
-        pendingPlaying = playing.pending
-        let shuffle = Self.reconcile(reported: state.isShuffled, pending: pendingShuffle, now: now)
-        state.isShuffled = shuffle.shown
-        pendingShuffle = shuffle.pending
-        let repeatMode = Self.reconcile(reported: state.repeatMode, pending: pendingRepeat, now: now)
-        state.repeatMode = repeatMode.shown
-        pendingRepeat = repeatMode.pending
-        let favorite = Self.reconcile(reported: state.isFavorite, pending: pendingFavorite, now: now)
-        state.isFavorite = favorite.shown
-        pendingFavorite = favorite.pending
-        let volume = Self.reconcile(reported: Int((state.volume * 100).rounded()), pending: pendingVolume, now: now)
-        if volume.pending != nil { state.volume = self.volume }
-        pendingVolume = volume.pending
+        var state = applyPendingPresses(to: reported, now: now)
 
-        // Check for playback state changes (playing/paused)
         if state.isPlaying != self.isPlaying {
             NSLog("Playback state changed: \(state.isPlaying ? "Playing" : "Paused")")
             withAnimation(.smooth) {
@@ -283,259 +226,30 @@ class MusicManager: ObservableObject {
             }
         }
 
-        // Check for changes in track metadata using last artwork change values
-        let titleChanged = state.title != self.lastArtworkTitle
-        let artistChanged = state.artist != self.lastArtworkArtist
-        let albumChanged = state.album != self.lastArtworkAlbum
-        let bundleChanged = state.bundleIdentifier != self.lastArtworkBundleIdentifier
+        updateArtworkAndLyrics(for: state)
+        applyPendingPosition(to: &state, now: now)
 
-        // Check for artwork changes
-        let artworkChanged = state.artwork != nil && state.artwork != self.artworkData
-        let hasContentChange = titleChanged || artistChanged || albumChanged || artworkChanged || bundleChanged
-
-        ArtworkLog.log.debug("Manager title=\(state.title, privacy: .public) art=\(ArtworkLog.id(state.artwork), privacy: .public) had=\(ArtworkLog.id(self.artworkData), privacy: .public) changed=\(hasContentChange) artChanged=\(artworkChanged)")
-        // Handle artwork and visual transitions for changed content
-        if hasContentChange {
-            self.triggerFlipAnimation()
-
-            if artworkChanged, let artwork = state.artwork {
-                appIconFallback?.cancel()
-                self.updateArtwork(artwork)
-            } else if state.artwork == nil {
-                // A new track's artwork often arrives a moment after its title (stations take
-                // ~0.1-0.5 s). Keep the current art briefly; use the app icon only if none comes.
-                appIconFallback?.cancel()
-                let bundleID = state.bundleIdentifier
-                appIconFallback = Task { @MainActor [weak self] in
-                    try? await Task.sleep(for: .seconds(Self.artworkWait))
-                    guard let self, !Task.isCancelled, self.artworkData == nil,
-                          let appIconImage = AppIconAsNSImage(for: bundleID) else { return }
-                    ArtworkLog.log.debug("No cover after \(Self.artworkWait) s: app icon")
-                    self.usingAppIconForArtwork = true
-                    self.updateAlbumArt(newAlbumArt: appIconImage)
-                }
-            }
-            self.artworkData = state.artwork
-
-            if artworkChanged || state.artwork == nil {
-                // Update last artwork change values
-                self.lastArtworkTitle = state.title
-                self.lastArtworkArtist = state.artist
-                self.lastArtworkAlbum = state.album
-                self.lastArtworkBundleIdentifier = state.bundleIdentifier
-            }
-
-            // Fetch lyrics on content change
-            self.fetchLyricsIfAvailable(bundleIdentifier: state.bundleIdentifier, title: state.title, artist: state.artist, duration: state.duration)
-        }
-
-        if let pending = pendingPosition {
-            if now >= pending.until {
-                pendingPosition = nil
-            } else {
-                let playing = state.isPlaying
-                let expected = pending.position + (playing ? now.timeIntervalSince(pending.at) : 0)
-                let reported = state.currentTime + (playing ? now.timeIntervalSince(state.lastUpdated) : 0)
-                if abs(reported - expected) < 1.5 {
-                    pendingPosition = nil   // confirmed
-                } else {
-                    state.currentTime = pending.position   // an older report
-                    state.lastUpdated = pending.at
-                }
-            }
-        }
-
-        let timeChanged = state.currentTime != self.elapsedTime
-        let durationChanged = state.duration != self.songDuration
-        let playbackRateChanged = state.playbackRate != self.playbackRate
-        let shuffleChanged = state.isShuffled != self.isShuffled
-        let repeatModeChanged = state.repeatMode != self.repeatMode
-        let volumeChanged = state.volume != self.volume
-        
-        if state.title != self.songTitle {
-            self.songTitle = state.title
-        }
-
-        if state.artist != self.artistName {
-            self.artistName = state.artist
-        }
-
-        if state.album != self.album {
-            self.album = state.album
-        }
-
-        if timeChanged {
-            self.elapsedTime = state.currentTime
-        }
-
-        if durationChanged {
-            self.songDuration = state.duration
-        }
-
-        if playbackRateChanged {
-            self.playbackRate = state.playbackRate
-        }
-        
-        if shuffleChanged {
-            self.isShuffled = state.isShuffled
-        }
-
+        // Every published change redraws the notch, so only publish real changes.
+        publishIfChanged(\.songTitle, state.title)
+        publishIfChanged(\.artistName, state.artist)
+        publishIfChanged(\.album, state.album)
+        publishIfChanged(\.elapsedTime, state.currentTime)
+        publishIfChanged(\.songDuration, state.duration)
+        publishIfChanged(\.playbackRate, state.playbackRate)
+        publishIfChanged(\.isShuffled, state.isShuffled)
         if state.bundleIdentifier != self.bundleIdentifier {
             self.bundleIdentifier = state.bundleIdentifier
-            // Update volume control support from active controller
             self.volumeControlSupported = activeController?.supportsVolumeControl ?? false
         }
-
-        if repeatModeChanged {
-            self.repeatMode = state.repeatMode
-        }
-        if state.isFavorite != self.isFavoriteTrack {
-            self.isFavoriteTrack = state.isFavorite
-        }
-        
-        if volumeChanged {
-            self.volume = state.volume
-        }
-        
-        // Every published change redraws the notch, so only publish real changes.
-        if state.lastUpdated != self.timestampDate {
-            self.timestampDate = state.lastUpdated
-        }
+        publishIfChanged(\.repeatMode, state.repeatMode)
+        publishIfChanged(\.isFavoriteTrack, state.isFavorite)
+        publishIfChanged(\.volume, state.volume)
+        publishIfChanged(\.timestampDate, state.lastUpdated)
     }
 
-    func toggleFavoriteTrack() {
-        guard canFavoriteTrack else { return }
-        // Toggle based on current state
-        setFavorite(!isFavoriteTrack)
-    }
-
-    @MainActor
-    private func toggleAppleMusicFavorite() async {
-        let runningApps = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Music")
-        guard !runningApps.isEmpty else { return }
-
-        let script = """
-        tell application \"Music\"
-            if it is running then
-                try
-                    set loved of current track to (not loved of current track)
-                    return loved of current track
-                on error
-                    return false
-                end try
-            else
-                return false
-            end if
-        end tell
-        """
-
-        if let result = try? await AppleScriptHelper.execute(script) {
-            let loved = result.booleanValue
-            self.isFavoriteTrack = loved
-            self.forceUpdate()
-        }
-    }
-
-    func setFavorite(_ favorite: Bool) {
-        guard canFavoriteTrack else { return }
-        guard let controller = activeController else { return }
-
-        isFavoriteTrack = favorite
-        pendingFavorite = PendingValue(value: favorite, until: Date().addingTimeInterval(Self.optimisticHold))
-        scheduleConfirmationCheck()
-        Task { @MainActor in
-            await controller.setFavorite(favorite)
-            try? await Task.sleep(for: .milliseconds(150))
-            await controller.updatePlaybackInfo()
-        }
-    }
-
-    /// Placeholder dislike function
-    func dislikeCurrentTrack() {
-        setFavorite(false)
-    }
-
-    // MARK: - Lyrics
-    private var lyricsTask: Task<Void, Never>?
-    /// Title + artist the current lyrics belong to, so artwork-only updates don't refetch.
-    private var lyricsKey: String?
-
-    private func fetchLyricsIfAvailable(bundleIdentifier: String?, title: String, artist: String, duration: Double, force: Bool = false) {
-        guard Defaults[.enableLyrics], !title.isEmpty else {
-            lyricsTask?.cancel()
-            lyricsKey = nil
-            DispatchQueue.main.async {
-                self.isFetchingLyrics = false
-                self.currentLyrics = ""
-                self.syncedLyrics = []
-            }
-            return
-        }
-
-        let key = title + "\u{1F}" + artist
-        guard force || key != lyricsKey else { return }
-        lyricsKey = key
-        lyricsTask?.cancel()
-
-        lyricsTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            self.isFetchingLyrics = true
-            self.currentLyrics = ""
-            self.syncedLyrics = []
-
-            // Time-synced lyrics show the line being sung, so they win. Apple Music's own
-            // lyrics have no timing and are only used when the web has no synced version.
-            let web = await Lyrics.web(title: title, artist: artist, duration: duration)
-            var plain = web.plain
-            if web.synced.isEmpty, bundleIdentifier?.contains("com.apple.Music") == true,
-               !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Music").isEmpty {
-                let native = await Lyrics.fromAppleMusic()
-                if !native.isEmpty { plain = native }
-            }
-
-            // A newer track may have started while we were waiting.
-            guard !Task.isCancelled, self.lyricsKey == key else { return }
-            self.syncedLyrics = web.synced
-            self.currentLyrics = plain
-            self.isFetchingLyrics = false
-        }
-    }
-
-    func lyricLine(at elapsed: Double) -> String {
-        guard !syncedLyrics.isEmpty else { return currentLyrics }
-        return Lyrics.line(in: syncedLyrics, at: elapsed)
-    }
-
-    private func triggerFlipAnimation() {
-        // Cancel any existing animation
-        flipWorkItem?.cancel()
-
-        // Create a new animation
-        let workItem = DispatchWorkItem { [weak self] in
-            self?.isFlipping = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                self?.isFlipping = false
-            }
-        }
-
-        flipWorkItem = workItem
-        DispatchQueue.main.async(execute: workItem)
-    }
-
-    private func updateArtwork(_ artworkData: Data) {
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            guard let self = self else { return }
-
-            // Album art is drawn well under 256 pt even in the open notch; a 512 px copy is plenty.
-            let decoded = NSImage.thumbnail(from: artworkData, maxPixelSize: 512) ?? NSImage(data: artworkData)
-            ArtworkLog.log.debug("Decoded \(ArtworkLog.id(artworkData), privacy: .public): \(decoded == nil ? "failed" : "ok", privacy: .public)")
-            if let artworkImage = decoded {
-                DispatchQueue.main.async { [weak self] in
-                    self?.usingAppIconForArtwork = false
-                    self?.updateAlbumArt(newAlbumArt: artworkImage)
-                }
-            }
-        }
+    /// Sets a published property only if the value is new (each set redraws the notch).
+    private func publishIfChanged<T: Equatable>(_ keyPath: ReferenceWritableKeyPath<MusicManager, T>, _ value: T) {
+        if self[keyPath: keyPath] != value { self[keyPath: keyPath] = value }
     }
 
     private func updateIdleState(state: Bool) {
@@ -554,20 +268,11 @@ class MusicManager: ObservableObject {
         }
     }
 
-    private var workItem: DispatchWorkItem?
-
-    func updateAlbumArt(newAlbumArt: NSImage) {
-        workItem?.cancel()
-        let displayed = newAlbumArt.withRaisedBlackLevel()  // ~1 ms for a 512 px cover
+    /// Flips play/pause at once (for a button press), with the idle timer to match.
+    func setPlayingShown(_ playing: Bool) {
         withAnimation(.smooth) {
-            self.albumArt = newAlbumArt
-            self.displayedAlbumArt = displayed
-        }
-        newAlbumArt.visualizerBackdrop { [weak self] image in
-            guard let self, self.albumArt === newAlbumArt else { return }
-            withAnimation(.smooth) {
-                self.visualizerBackdrop = image
-            }
+            isPlaying = playing
+            updateIdleState(state: playing)
         }
     }
 
@@ -580,128 +285,7 @@ class MusicManager: ObservableObject {
         return min(max(0, estimated), songDuration)
     }
 
-    // MARK: - Public Methods for controlling playback
-    func playPause() {
-        togglePlay()
-    }
-
-    func play() {
-        showPlaying(true)
-        Task {
-            await activeController?.play()
-        }
-    }
-
-    func pause() {
-        showPlaying(false)
-        Task {
-            await activeController?.pause()
-        }
-    }
-
-    func togglePlay() {
-        showPlaying(!isPlaying)
-        Task {
-            await activeController?.togglePlay()
-        }
-    }
-
-    /// Flips play/pause in the notch at once, freezing or restarting the progress bar from
-    /// where it is now.
-    private func showPlaying(_ playing: Bool) {
-        guard activeController != nil else { return }
-        let now = Date()
-        elapsedTime = estimatedPlaybackPosition(at: now)
-        timestampDate = now
-        pendingPlaying = PendingValue(value: playing, until: now.addingTimeInterval(Self.optimisticHold))
-        scheduleConfirmationCheck()
-        guard playing != isPlaying else { return }
-        withAnimation(.smooth) {
-            isPlaying = playing
-            updateIdleState(state: playing)
-        }
-    }
-
-    func toggleShuffle() {
-        guard activeController != nil else { return }
-        isShuffled.toggle()
-        pendingShuffle = PendingValue(value: isShuffled, until: Date().addingTimeInterval(Self.optimisticHold))
-        scheduleConfirmationCheck()
-        Task {
-            await activeController?.toggleShuffle()
-        }
-    }
-
-    func toggleRepeat() {
-        guard let controller = activeController else { return }
-        repeatMode = Self.nextRepeatMode(after: repeatMode, offAndAllOnly: controller is SpotifyController)
-        pendingRepeat = PendingValue(value: repeatMode, until: Date().addingTimeInterval(Self.optimisticHold))
-        scheduleConfirmationCheck()
-        Task {
-            await controller.toggleRepeat()
-        }
-    }
-
-    /// Next and previous both land at the start of a song (previous restarts this one if it's
-    /// a few seconds in), so the times jump there at once. Then ask for the real state: Music
-    /// sends no update when it restarts a song, so the bar kept counting from the old time.
-    func nextTrack() {
-        showPosition(0)
-        Task {
-            await activeController?.nextTrack()
-            await activeController?.updatePlaybackInfo()
-        }
-    }
-
-    func previousTrack() {
-        showPosition(0)
-        Task {
-            await activeController?.previousTrack()
-            await activeController?.updatePlaybackInfo()
-        }
-    }
-
-    func seek(to position: TimeInterval) {
-        showPosition(position)
-        Task {
-            await activeController?.seek(to: position)
-        }
-    }
-
-    func skip(seconds: TimeInterval) {
-        let newPos = min(max(0, estimatedPlaybackPosition() + seconds), songDuration)
-        seek(to: newPos)
-    }
-
-    /// Moves the progress bar and times to `position` now, ahead of the player's confirmation.
-    private func showPosition(_ position: TimeInterval) {
-        guard activeController != nil else { return }
-        let now = Date()
-        elapsedTime = max(0, position)
-        timestampDate = now
-        pendingPosition = (elapsedTime, now, now.addingTimeInterval(Self.positionHold))
-    }
-    
-    /// Shows the new volume at once and sends only the latest level: while the slider is
-    /// dragged, levels that a newer one replaced before being sent are skipped.
-    func setVolume(to level: Double) {
-        guard let controller = activeController else { return }
-        let clamped = max(0, min(1, level))
-        volume = clamped
-        pendingVolume = PendingValue(value: PlayerScript.volumePercent(clamped),
-                                     until: Date().addingTimeInterval(Self.optimisticHold))
-        scheduleConfirmationCheck()
-        volumeTarget = clamped
-        guard !volumeSending else { return }
-        volumeSending = true
-        Task { @MainActor in
-            while let target = self.volumeTarget {
-                self.volumeTarget = nil
-                await controller.setVolume(target)
-            }
-            self.volumeSending = false
-        }
-    }
+    // MARK: - The player app
     func openMusicApp() {
         guard let bundleID = bundleIdentifier else {
             print("Error: appBundleIdentifier is nil")
@@ -723,15 +307,14 @@ class MusicManager: ObservableObject {
         }
     }
 
+    /// Asks the active source for its state now.
     func forceUpdate() {
-        // Request immediate update from the active controller
         Task { [weak self] in
             if self?.activeController?.isActive() == true {
                 await self?.activeController?.updatePlaybackInfo()
             }
         }
     }
-    
     
     func syncVolumeFromActiveApp() async {
         guard let bundleID = bundleIdentifier,
@@ -740,13 +323,9 @@ class MusicManager: ObservableObject {
         let script = PlayerScript.getVolume(app: app)
 
         if let result = try? await AppleScriptHelper.execute(script) {
-            let volumeValue = result.int32Value
-            let currentVolume = Double(volumeValue) / 100.0
-            
-            await MainActor.run {
-                if abs(currentVolume - self.volume) > 0.01 {
-                    self.volume = currentVolume
-                }
+            let currentVolume = Double(result.int32Value) / 100.0
+            if abs(currentVolume - self.volume) > 0.01 {
+                self.volume = currentVolume
             }
         }
     }
