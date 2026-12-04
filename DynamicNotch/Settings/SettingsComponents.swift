@@ -2,7 +2,8 @@
 //  SettingsComponents.swift
 //  DynamicNotch
 //
-//  The building blocks of the Settings pages: coloured icon tiles and row labels.
+//  The building blocks of the Settings pages: coloured icon tiles, row labels, and section
+//  headers and footers.
 //
 
 import SwiftUI
@@ -76,5 +77,45 @@ struct SettingsSlider<V: BinaryFloatingPoint>: View where V.Stride: BinaryFloati
                 .labelsHidden()
                 .padding(.leading, 30)
         }
+    }
+}
+
+/// A section title with a tag on the right naming what it changes: the notch, the island,
+/// or both. Every section on the Notch & Island and Music pages has one.
+struct SettingsSectionHeader: View {
+    let title: LocalizedStringKey
+    var symbol: String? = nil
+    let scope: LocalizedStringKey
+
+    init(_ title: LocalizedStringKey, symbol: String? = nil, scope: LocalizedStringKey) {
+        self.title = title
+        self.symbol = symbol
+        self.scope = scope
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let symbol { Image(systemName: symbol) }
+            Text(title)
+            Spacer()
+            Text(scope)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(Capsule().fill(.quaternary))
+        }
+    }
+}
+
+/// A section's footer: a line of explanation under it.
+struct SettingsFooter: View {
+    let text: LocalizedStringKey
+    init(_ text: LocalizedStringKey) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
     }
 }

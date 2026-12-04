@@ -2,8 +2,8 @@
 //  MusicSettings.swift
 //  DynamicNotch
 //
-//  Settings, Music page: the music source, the collapsed notch, full screen and the open
-//  player's controls.
+//  Settings, Music page: the music source, the collapsed player and the open player. (Hiding
+//  in full screen is on the Notch & Island page, with the other settings for where it shows.)
 //
 
 import Defaults
@@ -14,7 +14,6 @@ struct MusicSettings: View {
     @Default(.mediaController) var mediaController
     @Default(.closedWaveformStillUntilHovered) var closedWaveformStillUntilHovered
     @Default(.waitInterval) var waitInterval
-    @Default(.hideNotchOption) var hideNotchOption
     @Default(.enableLyrics) var enableLyrics
 
     var body: some View {
@@ -29,17 +28,15 @@ struct MusicSettings: View {
                 }
             } footer: {
                 if !MusicManager.shared.isNowPlayingDeprecated {
-                    Text("Now Playing works with every music and video app.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    SettingsFooter("Now Playing works with every music and video app.")
                 }
             }
 
-            Section("Collapsed notch and island") {
+            Section {
                 Toggle(isOn: $coordinator.musicLiveActivityEnabled.animation()) {
                     SettingsLabel(
                         "Show what's playing",
-                        subtitle: "The album cover and waveform either side of the notch, or inside the island.",
+                        subtitle: "The album cover and waveform either side of the notch, or inside the island or capsule.",
                         symbol: "waveform", color: .pink)
                 }
                 if coordinator.musicLiveActivityEnabled {
@@ -64,21 +61,11 @@ struct MusicSettings: View {
                         }
                     }
                 }
+            } header: {
+                SettingsSectionHeader("Collapsed player", scope: "Notch and island")
             }
 
-            Section("Full screen") {
-                Picker(selection: $hideNotchOption) {
-                    Text("Always").tag(HideNotchOption.always)
-                    Text("When the music app is full screen").tag(HideNotchOption.nowPlayingOnly)
-                    Text("Never").tag(HideNotchOption.never)
-                } label: {
-                    SettingsLabel(
-                        "Hide the notch and island",
-                        symbol: "arrow.up.left.and.arrow.down.right", color: .orange)
-                }
-            }
-
-            Section("Open player") {
+            Section {
                 ControlRowEditor()
                 Toggle(isOn: $enableLyrics) {
                     SettingsLabel(
@@ -86,6 +73,8 @@ struct MusicSettings: View {
                         subtitle: "The current line under the artist's name.",
                         symbol: "quote.bubble.fill", color: .pink)
                 }
+            } header: {
+                SettingsSectionHeader("Open player", scope: "Notch and island")
             }
         }
     }

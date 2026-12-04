@@ -2,8 +2,9 @@
 //  NotchSettings.swift
 //  DynamicNotch
 //
-//  Settings, Notch & Island page: what both share, then the MacBook display's notch,
-//  external displays (notch or Dynamic Island) and the open notch's width.
+//  Settings, Notch & Island page: what the notch and island share (opening, gestures,
+//  full screen), then the notch (the MacBook display's, and its open width), then external
+//  displays (a notch, the Dynamic Island or the capsule).
 //
 
 import Defaults
@@ -17,6 +18,7 @@ struct NotchSettings: View {
     @Default(.closeGestureEnabled) var closeGestureEnabled
     @Default(.mediaSwipeGestures) var mediaSwipeGestures
     @Default(.gestureSensitivity) var gestureSensitivity
+    @Default(.hideNotchOption) var hideNotchOption
     @Default(.notchHeightMode) var notchHeightMode
     @Default(.notchHeight) var notchHeight
     @Default(.nonNotchHeightMode) var nonNotchHeightMode
@@ -28,7 +30,7 @@ struct NotchSettings: View {
 
     var body: some View {
         Form {
-            // Opening and gestures work the same on the notch and the island.
+            // Opening, gestures and full screen work the same on the notch and the island.
             Section {
                 Toggle(isOn: $openNotchOnHover) {
                     SettingsLabel(
@@ -53,7 +55,7 @@ struct NotchSettings: View {
                         symbol: "hand.tap.fill", color: .blue)
                 }
             } header: {
-                scopeHeader("Opening", scope: "Notch and island")
+                SettingsSectionHeader("Opening", scope: "Notch and island")
             }
 
             Section {
@@ -83,7 +85,22 @@ struct NotchSettings: View {
                     .pickerStyle(.segmented)
                 }
             } header: {
-                scopeHeader("Gestures", scope: "Notch and island")
+                SettingsSectionHeader("Gestures", scope: "Notch and island")
+            }
+
+            Section {
+                Picker(selection: $hideNotchOption) {
+                    Text("Always").tag(HideNotchOption.always)
+                    Text("When the music app is full screen").tag(HideNotchOption.nowPlayingOnly)
+                    Text("Never").tag(HideNotchOption.never)
+                } label: {
+                    SettingsLabel(
+                        "Hide in full screen",
+                        subtitle: "Move the notch or island out of the way of a full-screen app.",
+                        symbol: "arrow.up.left.and.arrow.down.right", color: .orange)
+                }
+            } header: {
+                SettingsSectionHeader("Full screen", scope: "Notch and island")
             }
 
             // Screens with a camera notch always show the notch.
@@ -104,13 +121,33 @@ struct NotchSettings: View {
                         symbol: "rectangle.roundedbottom", color: .teal)
                 }
             } header: {
-                scopeHeader("MacBook display", symbol: "macbook", scope: "Notch")
+                SettingsSectionHeader("MacBook display", symbol: "macbook", scope: "Notch")
             } footer: {
-                settingsFooter("A display with a camera notch always shows the notch.")
+                SettingsFooter("A display with a camera notch always shows the notch.")
             }
 
-            // Displays without a notch: a notch hanging from the top edge, the island, or the
-            // capsule (the island, narrower while playing).
+            // The island and capsule always open to Apple's size, so this is the notch's alone.
+            Section {
+                Picker(selection: $openNotchWidth) {
+                    Text("Apple").tag(OpenNotchWidth.apple)
+                    Text("Match notch").tag(OpenNotchWidth.matchNotch)
+                } label: {
+                    SettingsLabel(
+                        "Open width",
+                        subtitle: "Apple's island size, or a wider one to suit the notch.",
+                        symbol: "arrow.left.and.right", color: .teal)
+                }
+                .pickerStyle(.segmented)
+            } header: {
+                SettingsSectionHeader("Open notch", scope: "Notch")
+            } footer: {
+                SettingsFooter(externalDisplayStyle == .notch
+                    ? "The notch on the MacBook display and on external displays."
+                    : "The notch on the MacBook display. The \(externalStyleName) on external displays always opens to Apple's size.")
+            }
+
+            // Displays without a notch: a notch hanging from the top edge, or a floating island
+            // (Apple's Dynamic Island, or the capsule: the same island, narrower while playing).
             Section {
                 Picker(selection: $externalDisplayStyle) {
                     Text("Notch").tag(ExternalDisplayStyle.notch)
@@ -119,17 +156,11 @@ struct NotchSettings: View {
                 } label: {
                     SettingsLabel(
                         "Show as",
-                        subtitle: "A notch from the top edge, a floating island like the PROLED MacBook's, or a capsule: the island with the cover beside the waveform.",
+                        subtitle: "A notch from the top edge, or a floating island.",
                         symbol: "capsule.fill", color: .indigo)
                 }
                 .pickerStyle(.segmented)
-                if externalDisplayStyle != .notch {
-                    Toggle(isOn: $islandHidesWhenIdle) {
-                        SettingsLabel(
-                            "Hide the island when nothing is playing",
-                            symbol: "eye.slash", color: .indigo)
-                    }
-                } else {
+                if externalDisplayStyle == .notch {
                     heightPicker(
                         "Closed height", symbol: "arrow.up.and.down", mode: $nonNotchHeightMode,
                         options: [(.matchMenuBar, "Menu bar"), (.matchRealNotchSize, "Notch"), (.custom, "Custom")],
@@ -140,75 +171,45 @@ struct NotchSettings: View {
                             value: $nonNotchHeight, range: 0...40, step: 1
                         ) { "\(Int($0)) pt" }
                     }
+                } else {
+                    Toggle(isOn: $islandHidesWhenIdle) {
+                        SettingsLabel(
+                            "Hide the \(externalStyleName) when nothing is playing",
+                            symbol: "eye.slash", color: .indigo)
+                    }
                 }
             } header: {
-                scopeHeader(
-                    "External displays", symbol: "display",
-                    scope: LocalizedStringKey(externalDisplayScope))
+                SettingsSectionHeader(
+                    "External displays", symbol: "display", scope: externalStyleTag)
             } footer: {
                 switch externalDisplayStyle {
-                case .island:
-                    settingsFooter("The island is always Apple's size, closed and open.")
-                case .capsule:
-                    settingsFooter("Apple's island, but 85 pt wide while playing instead of 133 pt, so the cover sits beside the waveform.")
                 case .notch:
-                    EmptyView()
+                    SettingsFooter("The notch hangs from the top edge, like the MacBook display's.")
+                case .island:
+                    SettingsFooter("Apple's Dynamic Island, closed and open. While music plays, the cover and waveform sit at either end.")
+                case .capsule:
+                    SettingsFooter("The Dynamic Island, narrower while music plays so the cover sits beside the waveform. It opens to the same size.")
                 }
-            }
-
-            // The island is always Apple's size, so this is the notch's alone.
-            Section {
-                Picker(selection: $openNotchWidth) {
-                    Text("Apple").tag(OpenNotchWidth.apple)
-                    Text("Match notch").tag(OpenNotchWidth.matchNotch)
-                } label: {
-                    SettingsLabel(
-                        "Open width",
-                        subtitle: "Apple's island size, or a wider one to suit the notch.",
-                        symbol: "arrow.left.and.right", color: .gray)
-                }
-                .pickerStyle(.segmented)
-            } header: {
-                scopeHeader("Open notch", scope: "Notch")
-            } footer: {
-                settingsFooter(externalDisplayStyle == .notch
-                    ? "The notch on the MacBook display and on external displays."
-                    : "The MacBook display's notch. The \(externalDisplayScope) on external displays is always Apple's size when open.")
             }
         }
     }
 
-    /// What the external displays show, as the section tags name it.
-    private var externalDisplayScope: String {
+    /// The external displays' style as a sentence names it.
+    private var externalStyleName: String {
+        switch externalDisplayStyle {
+        case .notch: "notch"
+        case .island: "Dynamic Island"
+        case .capsule: "capsule"
+        }
+    }
+
+    /// The external displays' style as the section's tag names it.
+    private var externalStyleTag: LocalizedStringKey {
         switch externalDisplayStyle {
         case .notch: "Notch"
         case .island: "Dynamic Island"
         case .capsule: "Capsule"
         }
-    }
-
-    /// A section title with a tag on the right naming what it changes: the notch, the
-    /// island, or both.
-    private func scopeHeader(
-        _ title: LocalizedStringKey, symbol: String? = nil, scope: LocalizedStringKey
-    ) -> some View {
-        HStack(spacing: 6) {
-            if let symbol { Image(systemName: symbol) }
-            Text(title)
-            Spacer()
-            Text(scope)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2)
-                .background(Capsule().fill(.quaternary))
-        }
-    }
-
-    private func settingsFooter(_ text: LocalizedStringKey) -> some View {
-        Text(text)
-            .font(.caption)
-            .foregroundStyle(.secondary)
     }
 
     private func heightPicker(
