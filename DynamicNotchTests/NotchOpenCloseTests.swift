@@ -263,6 +263,25 @@ struct IslandTests {
         #expect(vm.notchSize == openNotchSize(style: .island))
     }
 
+    /// Switching the setting between the Dynamic Island and the capsule restyles the notch
+    /// at once, so the playing pill takes the new width.
+    @Test func switchingBetweenIslandAndCapsuleRestyles() async throws {
+        let saved = Defaults[.externalDisplayStyle]
+        defer { Defaults[.externalDisplayStyle] = saved }
+        guard let external = NSScreen.screens.first(where: { $0.safeAreaInsets.top <= 0 }),
+              let uuid = external.displayUUID else { return }
+        Defaults[.externalDisplayStyle] = .capsule
+        let vm = NotchViewModel(screenUUID: uuid)
+        #expect(vm.style == .capsule)
+        Defaults[.externalDisplayStyle] = .island
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(vm.style == .island)
+        #expect(vm.closedNotchSize == IslandLook.dynamicIsland.empty)
+        Defaults[.externalDisplayStyle] = .capsule
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(vm.style == .capsule)
+    }
+
     @Test func switchingTheSettingRestylesAnOpenNotch() async throws {
         let saved = Defaults[.externalDisplayStyle]
         defer { Defaults[.externalDisplayStyle] = saved }
@@ -275,5 +294,119 @@ struct IslandTests {
         try await Task.sleep(for: .milliseconds(100))
         #expect(vm.style == .notch)
         #expect(vm.notchSize == openNotchSize(style: .notch))
+    }
+}
+
+/// When the music stops while the notch is closed, the cover and waveform fade out first and
+/// only then does the pill shrink: removed at once, they stayed in view for a moment inside
+/// the shrinking capsule.
+@Suite("Closed player leaving when the music stops", .serialized)
+@MainActor
+struct ClosedPlayerMusicStopTests {
+    private func playing() -> NotchViewModel {
+        let vm = NotchViewModel()
+        vm.musicChanged(true)
+        return vm
+    }
+
+    @Test func musicStartingShowsTheClosedPlayer() {
+        let vm = playing()
+        #expect(vm.musicShown)
+        #expect(!vm.closedPlayerFadingOut)
+    }
+
+    @Test func stoppingFadesTheCoverAndWaveformBeforeThePillShrinks() async throws {
+        let vm = playing()
+        vm.musicChanged(false, fadeOut: 0.1)
+        // Still in the pill, fading: the pill keeps its playing width meanwhile.
+        #expect(vm.closedPlayerFadingOut)
+        #expect(vm.musicShown)
+        try await Task.sleep(for: .milliseconds(250))
+        // Faded out, then removed: now the pill shrinks, with nothing left in it to show.
+        #expect(!vm.musicShown)
+        #expect(vm.closedPlayerFadingOut)
+    }
+
+    @Test func musicStartingAgainWhileFadingKeepsThePlayer() async throws {
+        let vm = playing()
+        vm.musicChanged(false, fadeOut: 0.1)
+        vm.musicChanged(true)
+        #expect(!vm.closedPlayerFadingOut)
+        try await Task.sleep(for: .milliseconds(250))
+        // The stop's removal was cancelled.
+        #expect(vm.musicShown)
+        #expect(!vm.closedPlayerFadingOut)
+    }
+
+    @Test func stoppingWhileOpenRemovesItAtOnce() {
+        let vm = playing()
+        vm.open()
+        vm.musicChanged(false)
+        #expect(!vm.musicShown)
+        #expect(!vm.closedPlayerFadingOut)
+    }
+
+    @Test func nothingToFadeWhenNothingWasShowing() {
+        let vm = NotchViewModel()
+        vm.musicChanged(false)
+        #expect(!vm.musicShown)
+        #expect(!vm.closedPlayerFadingOut)
+    }
+
+    @Test func musicStartingAfterAFadeBringsItBackSolid() async throws {
+        let vm = playing()
+        vm.musicChanged(false, fadeOut: 0.05)
+        try await Task.sleep(for: .milliseconds(150))
+        vm.musicChanged(true)
+        #expect(vm.musicShown)
+        #expect(!vm.closedPlayerFadingOut)
+    }
+}
+
+/// Every floating style's size, pinned. The Dynamic Island's are Apple's and the same as
+/// before the capsule was added (v2.22); the capsule differs only while playing.
+@Suite("Dynamic Island and capsule sizes")
+@MainActor
+struct IslandLookTests {
+    @Test func dynamicIslandIsApplesSizeAsBeforeTheCapsule() {
+        let look = IslandLook.dynamicIsland
+        #expect(look.empty == CGSize(width: 57.5, height: 31))
+        #expect(look.playing == CGSize(width: 133, height: 33))
+        #expect(look.open == CGSize(width: 285, height: 152))
+    }
+
+    @Test func capsuleIsNarrowerOnlyWhilePlaying() {
+        let look = IslandLook.capsule
+        #expect(look.empty == IslandLook.dynamicIsland.empty)
+        #expect(look.playing == CGSize(width: 85, height: 33))
+        #expect(look.open == IslandLook.dynamicIsland.open)
+    }
+
+    @Test func eachStyleGetsItsOwnLook() {
+        #expect(IslandLook.of(.island) == .dynamicIsland)
+        #expect(IslandLook.of(.capsule) == .capsule)
+        #expect(IslandLook.of(.notch) == nil)
+    }
+
+    @Test func sizesInUseComeFromTheLook() {
+        for style in [NotchStyle.island, .capsule] {
+            let look = IslandLook.of(style)!
+            #expect(openNotchSize(style: style) == look.open)
+            #expect(IslandSizes.playerWidth(for: style) == look.playing.width)
+            let g = NotchGeometry(style: style, isOpen: false, closedHeight: look.empty.height,
+                                  closedWidth: look.empty.width, showsClosedPlayer: true)
+            let width = g.closedArtLeading + g.closedArtSize + NotchGeometry.closedPlayerSpacing
+                + g.closedPlayerMiddleWidth + NotchGeometry.closedPlayerSpacing + g.waveformWidth
+                + g.closedWaveformTrailing + 2 * g.horizontalInset
+            #expect(abs(width - look.playing.width) < 0.001)
+            #expect(g.islandClosedHeight == look.playing.height)
+        }
+    }
+
+    /// The open island's height still adds up: below the 32 pt camera housing of the notch's
+    /// 168 pt, plus the island's own top margin.
+    @Test func openHeightAddsUp() {
+        #expect(IslandLook.dynamicIsland.open.height == openNotchHeight - 32 + IslandSizes.openTopInset)
+        #expect(IslandLook.dynamicIsland.open.width == OpenPlayer.islandWidth)
     }
 }

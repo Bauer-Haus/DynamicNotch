@@ -42,6 +42,16 @@ class NotchViewModel: NSObject, ObservableObject {
     private static let closedPlayerDelay: TimeInterval = 0.28
     static let closedPlayerSpring = Animation.spring(response: 0.35, dampingFraction: 0.8)
 
+    /// Music is playing (or just paused) as the closed notch shows it. When the music stops
+    /// while closed, this stays true until the cover and waveform have faded out, so the pill
+    /// only shrinks once they're gone: removed at once, they showed for a moment in the
+    /// shrinking capsule.
+    @Published private(set) var musicShown = false
+    /// The closed player's cover and waveform are fading out because the music stopped.
+    @Published private(set) var closedPlayerFadingOut = false
+    static let closedPlayerFadeOut: TimeInterval = 0.15
+    private var musicChangeID = 0
+
     @Published var edgeAutoOpenActive: Bool = false
 
     @Published var screenUUID: String?
@@ -195,6 +205,28 @@ class NotchViewModel: NSObject, ObservableObject {
         self.closedNotchSize = self.notchSize
         self.notchState = .closed
         self.edgeAutoOpenActive = false
+    }
+
+    /// The music started or stopped (after the wait interval). Started: the closed player
+    /// grows in. Stopped while closed: it fades out first, then the pill shrinks.
+    func musicChanged(_ playing: Bool, fadeOut: TimeInterval = closedPlayerFadeOut) {
+        musicChangeID += 1
+        if playing {
+            withAnimation(.smooth) {
+                closedPlayerFadingOut = false
+                musicShown = true
+            }
+        } else if notchState == .open || !musicShown {
+            closedPlayerFadingOut = false
+            musicShown = false
+        } else {
+            let id = musicChangeID
+            withAnimation(.easeOut(duration: fadeOut)) { closedPlayerFadingOut = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + fadeOut) { [weak self] in
+                guard let self, self.musicChangeID == id else { return }
+                withAnimation(.smooth) { self.musicShown = false }
+            }
+        }
     }
 
     /// Closes the notch and opens the full-screen visualizer on this notch's display.

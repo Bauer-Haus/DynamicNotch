@@ -127,23 +127,52 @@ enum NotchStyle: Equatable {
     }
 }
 
+/// Each floating style's three sizes, in one place: empty, playing (closed, with the cover and
+/// waveform) and open. The Dynamic Island's are Apple's, and haven't changed since before the
+/// capsule; the capsule is the same island, narrower only while playing. Tests pin every value.
+struct IslandLook: Equatable {
+    let empty: CGSize
+    let playing: CGSize
+    let open: CGSize
+
+    /// Apple's, measured on the 14" PROLED MacBook Pro: 57.5 x 31 empty, 133 x 33 playing (it
+    /// grows 2 pt upwards: its bottom stays where the empty pill's is), 285 x 152 open.
+    static let dynamicIsland = IslandLook(
+        empty: CGSize(width: 57.5, height: 31),
+        playing: CGSize(width: 133, height: 33),
+        open: CGSize(width: 285, height: 152))
+    /// The Dynamic Island, but 85 pt playing, so the cover sits 26 pt from the waveform
+    /// instead of either side of a camera there isn't.
+    static let capsule = IslandLook(
+        empty: dynamicIsland.empty,
+        playing: CGSize(width: 85, height: dynamicIsland.playing.height),
+        open: dynamicIsland.open)
+
+    /// The look for a floating style (nil for the notch).
+    static func of(_ style: NotchStyle) -> IslandLook? {
+        switch style {
+        case .notch: nil
+        case .island: dynamicIsland
+        case .capsule: capsule
+        }
+    }
+}
+
 /// The floating island on displays without a notch, measured from Apple's on the 14" PROLED
 /// MacBook Pro (screenshots at 1512 pt wide). It doesn't touch the top edge: a capsule a few
-/// points down when closed, a rounded rectangle when open.
+/// points down when closed, a rounded rectangle when open. Its outer sizes are `IslandLook`'s.
 enum IslandSizes {
-    /// The closed pill, empty: Apple's 57.5 x 31 pt.
-    static let idleWidth: CGFloat = 57.5
-    static let closedHeight: CGFloat = 31
-    /// The closed pill with the cover and waveform: 133 x 33 pt. It grows 2 pt upwards: its
-    /// bottom stays where the empty pill's is.
-    static let playerWidth: CGFloat = 133
-    /// The capsule's closed pill with the cover and waveform: 85 pt, so the two sit together
-    /// (26 pt apart) instead of either side of a camera there isn't.
-    static let capsulePlayerWidth: CGFloat = 85
+    /// The closed pill, empty (both styles).
+    static let idleWidth: CGFloat = IslandLook.dynamicIsland.empty.width
+    static let closedHeight: CGFloat = IslandLook.dynamicIsland.empty.height
+    /// The Dynamic Island's closed pill with the cover and waveform.
+    static let playerWidth: CGFloat = IslandLook.dynamicIsland.playing.width
+    /// The capsule's.
+    static let capsulePlayerWidth: CGFloat = IslandLook.capsule.playing.width
     static func playerWidth(for style: NotchStyle) -> CGFloat {
-        style == .capsule ? capsulePlayerWidth : playerWidth
+        (IslandLook.of(style) ?? .dynamicIsland).playing.width
     }
-    static let playerHeight: CGFloat = 33
+    static let playerHeight: CGFloat = IslandLook.dynamicIsland.playing.height
     /// Pill edge to the content, empty or playing.
     static let closedSideInset: CGFloat = 11
     /// Pill edge to the cover and to the waveform: Apple's 11.5 and 11.1 pt, measured at the
@@ -163,8 +192,8 @@ enum IslandSizes {
     static let openTopInset: CGFloat = OpenPlayer.sideInset
     /// The open island is Apple's 285 pt, whatever the notch width setting says (that one is
     /// for the notch); 16 pt above the art, then the same 136.4 pt as the notch's player.
-    static let openWidth: CGFloat = OpenPlayer.islandWidth
-    static let openHeight: CGFloat = openNotchHeight - 32 + openTopInset
+    static let openWidth: CGFloat = IslandLook.dynamicIsland.open.width
+    static let openHeight: CGFloat = IslandLook.dynamicIsland.open.height
     /// Open corners: the same as the open notch's bottom ones.
     static let openCornerRadius: CGFloat = OpenPlayer.bottomCornerRadius
 
@@ -180,7 +209,7 @@ func openNotchSize(style: NotchStyle = .notch) -> CGSize {
     case .notch:
         return .init(width: Defaults[.openNotchWidth].islandWidth + 2 * notchTopCornerRadius, height: openNotchHeight)
     case .island, .capsule:
-        return .init(width: IslandSizes.openWidth, height: IslandSizes.openHeight)
+        return IslandLook.of(style)!.open
     }
 }
 let openNotchHeight: CGFloat = 168
@@ -226,8 +255,8 @@ struct AlbumArtShape: Shape {
 }
 
 @MainActor func getClosedNotchSize(screenUUID: String? = nil) -> CGSize {
-    if NotchStyle.current(screenUUID: screenUUID).isIsland {
-        return .init(width: IslandSizes.idleWidth, height: IslandSizes.closedHeight)
+    if let look = IslandLook.of(NotchStyle.current(screenUUID: screenUUID)) {
+        return look.empty
     }
 
     // Default notch size, to avoid using optionals

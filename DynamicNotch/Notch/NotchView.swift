@@ -37,13 +37,6 @@ struct NotchView: View {
     /// `closeBottomAnimation`). The sides still follow the layout.
     @State private var closeBottomTravel: NotchShape.BottomTravel?
     @State private var closeBottomProgress: CGFloat = 0
-    /// `hasMusic` as the closed notch shows it: set a moment after it changes when music
-    /// stops, so the closed player first learns that it's leaving with the music.
-    @State private var shownMusic: Bool?
-    /// The closed player is leaving because the music stopped (not for an open): it shrinks
-    /// and fades with the pill, instead of waiting for the open player to take over. A removed
-    /// view leaves with the transition it last had, so this is set before it's removed.
-    @State private var closedPlayerLeavesWithMusic = false
 
     /// Closing is one eased curve for the whole notch...
     private static let closeDuration = 0.4
@@ -80,33 +73,18 @@ struct NotchView: View {
         (musicManager.isPlaying || !musicManager.isPlayerIdle) && coordinator.musicLiveActivityEnabled
     }
 
-    private var musicShown: Bool { shownMusic ?? hasMusic }
-
-    /// When music stops, first mark the closed player as leaving with it, then remove it.
-    private func musicChanged(_ playing: Bool) {
-        if playing {
-            closedPlayerLeavesWithMusic = false
-            withAnimation(.smooth) { shownMusic = true }
-        } else {
-            closedPlayerLeavesWithMusic = !isOpen
-            DispatchQueue.main.async {
-                withAnimation(.smooth) { shownMusic = hasMusic }
-            }
-        }
-    }
-
     /// The closed island leaves the screen in a full-screen app, and (if set) while nothing
     /// is playing: there's no camera on an external display for an empty pill to hide.
     private var islandHidden: Bool {
         guard vm.style.isIsland, !isOpen else { return false }
         if vm.effectiveClosedNotchHeight == 0 { return true }
-        return islandHidesWhenIdle && !musicShown
+        return islandHidesWhenIdle && !vm.musicShown
     }
 
     /// The closed notch shows the cover and waveform: music is playing (or just paused), and
     /// a close from open has finished shrinking to the bare notch.
     private var showsClosedPlayer: Bool {
-        !isOpen && !vm.closedPlayerHeld && musicShown && !vm.hideOnClosed
+        !isOpen && !vm.closedPlayerHeld && vm.musicShown && !vm.hideOnClosed
     }
 
     /// A swipe in progress shrinks or grows the notch a little.
@@ -197,8 +175,8 @@ struct NotchView: View {
                                 handleMediaSwipe(translation: translation, phase: phase, next: false)
                             }
                     }
-                    .onAppear { shownMusic = hasMusic }
-                    .onChange(of: hasMusic) { _, playing in musicChanged(playing) }
+                    .onAppear { vm.musicChanged(hasMusic) }
+                    .onChange(of: hasMusic) { _, playing in vm.musicChanged(playing) }
                     .onChange(of: vm.notchState) { _, newState in
                         bringBottomInFaster(newState)
                         if newState == .closed && isHovering {
@@ -242,19 +220,18 @@ struct NotchView: View {
                         geometry: geometry, namespace: albumArtNamespace,
                         isHovering: isHovering, gestureProgress: gestureProgress)
                         .frame(alignment: .center)
+                        // When the music stops, it shrinks and fades before the pill closes.
+                        .scaleEffect(vm.closedPlayerFadingOut ? 0.6 : 1)
+                        .opacity(vm.closedPlayerFadingOut ? 0 : 1)
                         // Grows out of the bare notch (after a close has shrunk it, or when music
                         // starts). Stays solid on top while the open player fades in underneath:
                         // two half-faded copies of the cover made the art go grey. On an open it
                         // leaves once the player has fully faded and scaled in. Opened while it
                         // was still growing out (unlinked, so it can't morph), it fades at once.
-                        // When the music stops it shrinks and fades with the pill, the way it grew
-                        // in: waiting, it showed inside the capsule's closed pill for a moment.
                         .transition(.asymmetric(
                             insertion: .scale(scale: 0.6).combined(with: .opacity),
-                            removal: closedPlayerLeavesWithMusic
-                                ? .scale(scale: 0.6).combined(with: .opacity)
-                                : .opacity.animation(
-                                    .easeOut(duration: 0.1).delay(vm.closedPlayerGrowing ? 0 : 0.35))
+                            removal: .opacity.animation(
+                                .easeOut(duration: 0.1).delay(vm.closedPlayerGrowing ? 0 : 0.35))
                         ))
                 } else if isOpen {
                     // The open player starts below the menu bar (or the camera housing).
