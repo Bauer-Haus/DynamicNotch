@@ -38,11 +38,11 @@ struct MusicSettings: View {
                 }
             }
 
-            Section("Collapsed notch") {
+            Section("Collapsed notch and island") {
                 Toggle(isOn: $coordinator.musicLiveActivityEnabled.animation()) {
                     SettingsLabel(
                         "Show what's playing",
-                        subtitle: "The album cover and waveform either side of the notch.",
+                        subtitle: "The album cover and waveform either side of the notch, or inside the island.",
                         symbol: "waveform", color: .pink)
                 }
                 if coordinator.musicLiveActivityEnabled {
@@ -76,7 +76,7 @@ struct MusicSettings: View {
                     Text("Never").tag(HideNotchOption.never)
                 } label: {
                     SettingsLabel(
-                        "Hide the notch",
+                        "Hide the notch and island",
                         symbol: "arrow.up.left.and.arrow.down.right", color: .orange)
                 }
             }

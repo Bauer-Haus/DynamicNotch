@@ -16,7 +16,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     var title: LocalizedStringKey {
         switch self {
         case .general: "General"
-        case .notch: "Notch"
+        case .notch: "Notch & Island"
         case .music: "Music"
         case .about: "About"
         }

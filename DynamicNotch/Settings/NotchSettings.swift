@@ -2,7 +2,8 @@
 //  NotchSettings.swift
 //  DynamicNotch
 //
-//  Settings, Notch page: opening, gestures, size and look.
+//  Settings, Notch & Island page: what both share, then the MacBook display's notch,
+//  external displays (notch or Dynamic Island) and the open notch's width.
 //
 
 import Defaults
@@ -27,11 +28,12 @@ struct NotchSettings: View {
 
     var body: some View {
         Form {
-            Section("Opening") {
+            // Opening and gestures work the same on the notch and the island.
+            Section {
                 Toggle(isOn: $openNotchOnHover) {
                     SettingsLabel(
                         "Open on hover",
-                        subtitle: "Otherwise, click the notch to open it.",
+                        subtitle: "Otherwise, click the notch or island to open it.",
                         symbol: "cursorarrow.motionlines", color: .blue)
                 }
                 .onChange(of: openNotchOnHover) {
@@ -47,16 +49,18 @@ struct NotchSettings: View {
                 Toggle(isOn: $enableHaptics) {
                     SettingsLabel(
                         "Haptic feedback",
-                        subtitle: "A tap on the trackpad as the notch opens.",
+                        subtitle: "A tap on the trackpad as it opens.",
                         symbol: "hand.tap.fill", color: .blue)
                 }
+            } header: {
+                scopeHeader("Opening", scope: "Notch and island")
             }
 
-            Section("Gestures") {
+            Section {
                 Toggle(isOn: $enableGestures) {
                     SettingsLabel(
                         "Two-finger swipes",
-                        subtitle: "Swipe down on the notch to open it.",
+                        subtitle: "Swipe down on the notch or island to open it.",
                         symbol: "hand.draw.fill", color: .purple)
                 }
                 .disabled(!openNotchOnHover)
@@ -78,11 +82,14 @@ struct NotchSettings: View {
                     }
                     .pickerStyle(.segmented)
                 }
+            } header: {
+                scopeHeader("Gestures", scope: "Notch and island")
             }
 
+            // Screens with a camera notch always show the notch.
             Section {
                 heightPicker(
-                    "Displays with a notch", symbol: "macbook", mode: $notchHeightMode,
+                    "Closed height", symbol: "arrow.up.and.down", mode: $notchHeightMode,
                     options: [(.matchRealNotchSize, "Notch"), (.matchMenuBar, "Menu bar"), (.custom, "Custom")])
                 if notchHeightMode == .custom {
                     SettingsSlider(
@@ -90,74 +97,118 @@ struct NotchSettings: View {
                         value: $notchHeight, range: 15...45, step: 1
                     ) { "\(Int($0)) pt" }
                 }
-                // The island has Apple's own height.
-                if externalDisplayStyle == .notch {
-                    heightPicker(
-                        "Other displays", symbol: "display", mode: $nonNotchHeightMode,
-                        options: [(.matchMenuBar, "Menu bar"), (.matchRealNotchSize, "Notch"), (.custom, "Custom")])
-                }
-                if externalDisplayStyle == .notch && nonNotchHeightMode == .custom {
-                    SettingsSlider(
-                        label: SettingsLabel("Height", symbol: "arrow.up.and.down", color: .teal),
-                        value: $nonNotchHeight, range: 0...40, step: 1
-                    ) { "\(Int($0)) pt" }
+                Toggle(isOn: $roundBottomScreenCorners) {
+                    SettingsLabel(
+                        "Round bottom screen corners",
+                        subtitle: "Black corners at the bottom of the screen to match the top.",
+                        symbol: "rectangle.roundedbottom", color: .teal)
                 }
             } header: {
-                Text("Closed height")
+                scopeHeader("MacBook display", symbol: "macbook", scope: "Notch")
+            } footer: {
+                settingsFooter("A display with a camera notch always shows the notch.")
             }
-            .onChange(of: notchHeightMode) { postHeightChange() }
-            .onChange(of: notchHeight) { postHeightChange() }
-            .onChange(of: nonNotchHeightMode) { postHeightChange() }
-            .onChange(of: nonNotchHeight) { postHeightChange() }
 
-            Section("Look") {
+            // Displays without a notch: a notch hanging from the top edge, or the island.
+            Section {
                 Picker(selection: $externalDisplayStyle) {
                     Text("Notch").tag(ExternalDisplayStyle.notch)
-                    Text("Island").tag(ExternalDisplayStyle.island)
+                    Text("Dynamic Island").tag(ExternalDisplayStyle.island)
                 } label: {
                     SettingsLabel(
-                        "External displays",
-                        subtitle: "On displays without a notch: a notch from the top edge, or a floating island like the PROLED MacBook's.",
-                        symbol: "capsule.fill", color: .gray)
+                        "Show as",
+                        subtitle: "A notch from the top edge, or a floating island like the PROLED MacBook's.",
+                        symbol: "capsule.fill", color: .indigo)
                 }
                 .pickerStyle(.segmented)
                 if externalDisplayStyle == .island {
                     Toggle(isOn: $islandHidesWhenIdle) {
                         SettingsLabel(
                             "Hide the island when nothing is playing",
-                            symbol: "eye.slash", color: .gray)
+                            symbol: "eye.slash", color: .indigo)
+                    }
+                } else {
+                    heightPicker(
+                        "Closed height", symbol: "arrow.up.and.down", mode: $nonNotchHeightMode,
+                        options: [(.matchMenuBar, "Menu bar"), (.matchRealNotchSize, "Notch"), (.custom, "Custom")],
+                        color: .indigo)
+                    if nonNotchHeightMode == .custom {
+                        SettingsSlider(
+                            label: SettingsLabel("Height", symbol: "arrow.up.and.down", color: .indigo),
+                            value: $nonNotchHeight, range: 0...40, step: 1
+                        ) { "\(Int($0)) pt" }
                     }
                 }
+            } header: {
+                scopeHeader(
+                    "External displays", symbol: "display",
+                    scope: externalDisplayStyle == .island ? "Dynamic Island" : "Notch")
+            } footer: {
+                if externalDisplayStyle == .island {
+                    settingsFooter("The island is always Apple's size, closed and open.")
+                }
+            }
+            .onChange(of: notchHeightMode) { postHeightChange() }
+            .onChange(of: notchHeight) { postHeightChange() }
+            .onChange(of: nonNotchHeightMode) { postHeightChange() }
+            .onChange(of: nonNotchHeight) { postHeightChange() }
+
+            // The island is always Apple's size, so this is the notch's alone.
+            Section {
                 Picker(selection: $openNotchWidth) {
                     Text("Apple").tag(OpenNotchWidth.apple)
                     Text("Match notch").tag(OpenNotchWidth.matchNotch)
                 } label: {
                     SettingsLabel(
                         "Open width",
-                        subtitle: "Apple's island size, or a wider one to suit the notch. The same on every Mac; the floating island is always Apple's size.",
+                        subtitle: "Apple's island size, or a wider one to suit the notch.",
                         symbol: "arrow.left.and.right", color: .gray)
                 }
                 .pickerStyle(.segmented)
-                Toggle(isOn: $roundBottomScreenCorners) {
-                    SettingsLabel(
-                        "Round bottom screen corners (PROLED XDR)",
-                        subtitle: "Black corners at the bottom of the screen to match the top.",
-                        symbol: "rectangle.roundedbottom", color: .gray)
-                }
+            } header: {
+                scopeHeader("Open notch", scope: "Notch")
+            } footer: {
+                settingsFooter(externalDisplayStyle == .island
+                    ? "The MacBook display's notch. The Dynamic Island on external displays is always Apple's size."
+                    : "The notch on the MacBook display and on external displays.")
             }
         }
     }
 
+    /// A section title with a tag on the right naming what it changes: the notch, the
+    /// island, or both.
+    private func scopeHeader(
+        _ title: LocalizedStringKey, symbol: String? = nil, scope: LocalizedStringKey
+    ) -> some View {
+        HStack(spacing: 6) {
+            if let symbol { Image(systemName: symbol) }
+            Text(title)
+            Spacer()
+            Text(scope)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(Capsule().fill(.quaternary))
+        }
+    }
+
+    private func settingsFooter(_ text: LocalizedStringKey) -> some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+    }
+
     private func heightPicker(
         _ title: LocalizedStringKey, symbol: String, mode: Binding<WindowHeightMode>,
-        options: [(WindowHeightMode, LocalizedStringKey)]
+        options: [(WindowHeightMode, LocalizedStringKey)], color: Color = .teal
     ) -> some View {
         Picker(selection: mode) {
             ForEach(options, id: \.0) { option in
                 Text(option.1).tag(option.0)
             }
         } label: {
-            SettingsLabel(title, symbol: symbol, color: .teal)
+            SettingsLabel(title, symbol: symbol, color: color)
         }
     }
 
