@@ -17,7 +17,8 @@ struct MusicControlsView: View {
 
     var body: some View {
         let slots = Self.shownSlots(slotConfig, limit: MusicControlButton.maxSlotCount)
-        let cell = Self.cellWidth(count: slots.count, islandWidth: vm.notchSize.width - 2 * notchTopCornerRadius)
+        // The open width even while closing, so the row doesn't bunch up as it fades.
+        let cell = Self.cellWidth(count: slots.count, islandWidth: openNotchSize(style: vm.style).width - 2 * notchTopCornerRadius)
         // Each control in an equal cell, centred: Apple's spacing for three, closer for more.
         HStack(spacing: 0) {
             ForEach(Array(slots.enumerated()), id: \.offset) { _, slot in

@@ -11,9 +11,7 @@ import SwiftUI
 
 extension NotchView {
     func doOpen() {
-        withAnimation(animationSpring) {
-            vm.open()
-        }
+        vm.open()
     }
 
     /// A tap on the trackpad, if haptics are on.
@@ -28,9 +26,7 @@ extension NotchView {
         hoverTask?.cancel()
         
         if hovering {
-            withAnimation(animationSpring) {
-                isHovering = true
-            }
+            isHovering = true
             
             if vm.notchState == .closed { tapHaptic() }
             
@@ -48,9 +44,7 @@ extension NotchView {
             hoverTask = Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(100))
                 guard !Task.isCancelled else { return }
-                withAnimation(animationSpring) {
-                    self.isHovering = false
-                }
+                self.isHovering = false
                 if self.vm.notchState == .open {
                     self.vm.close()
                 }
@@ -64,19 +58,15 @@ extension NotchView {
         guard vm.notchState == .closed else { return }
 
         if phase == .ended {
-            withAnimation(animationSpring) { gestureProgress = .zero }
+            gestureProgress = .zero
             return
         }
 
-        withAnimation(animationSpring) {
-            gestureProgress = (translation / Defaults[.gestureSensitivity]) * 20
-        }
+        gestureProgress = (translation / Defaults[.gestureSensitivity]) * 20
 
         if translation > Defaults[.gestureSensitivity] {
             tapHaptic()
-            withAnimation(animationSpring) {
-                gestureProgress = .zero
-            }
+            gestureProgress = .zero
             doOpen()
         }
     }
@@ -102,20 +92,14 @@ extension NotchView {
     func handleUpGesture(translation: CGFloat, phase: NSEvent.Phase) {
         guard vm.notchState == .open else { return }
 
-        withAnimation(animationSpring) {
-            gestureProgress = (translation / Defaults[.gestureSensitivity]) * -20
-        }
+        gestureProgress = (translation / Defaults[.gestureSensitivity]) * -20
 
         if phase == .ended {
-            withAnimation(animationSpring) {
-                gestureProgress = .zero
-            }
+            gestureProgress = .zero
         }
 
         if translation > Defaults[.gestureSensitivity] {
-            withAnimation(animationSpring) {
-                isHovering = false
-            }
+            isHovering = false
             gestureProgress = .zero
             vm.close()
             tapHaptic()

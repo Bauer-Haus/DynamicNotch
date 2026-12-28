@@ -45,7 +45,6 @@ class MusicManager: ObservableObject {
     @Published var isPlaying = false
     @Published var album: String = "Self Love"
     @Published var isPlayerIdle: Bool = true
-    @Published var animations: NotchAnimations = .init()
     /// Blurred album art the visualizer bars show through (nil until the first art loads).
     @Published var visualizerBackdrop: NSImage?
     @Published var bundleIdentifier: String? = nil

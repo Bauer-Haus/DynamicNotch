@@ -14,9 +14,6 @@ class NotchViewModel: NSObject, ObservableObject {
     @ObservedObject var coordinator = NotchCoordinator.shared
     @ObservedObject var detector = FullscreenMediaDetector.shared
 
-    let animationLibrary: NotchAnimations = .init()
-    let animation: Animation?
-
     @Published var contentType: ContentType = .normal
     @Published private(set) var notchState: NotchState = .closed
 
@@ -28,19 +25,14 @@ class NotchViewModel: NSObject, ObservableObject {
     /// notch first, and only then does the closed player (cover and waveform) grow out of it.
     /// True while that shrink runs.
     @Published private(set) var closedPlayerHeld = false
-    /// True while the closed player grows out after that. Its cover and waveform are unlinked
-    /// from the open player's then: linked, they slid up from where the open ones had been.
-    @Published private(set) var closedPlayerGrowing = false
     private var closeID = 0
-    /// Whether this open's cover and waveform morph out of the closed player's. Only when the
-    /// closed player was showing and linked: reopening during a close (before it came back, or
-    /// while it grows out unlinked) has nothing to morph from, and the open player's own copy
-    /// waiting for one left them hidden for a moment, then snapping in.
-    @Published private(set) var openMorphsFromClosedPlayer = true
-    /// The close takes 0.4 s but is within a few points of the bare notch by ~0.28 s, so the
-    /// player starts then: any later and the bare notch sits there for a beat.
+    /// How many times the closed cover and waveform have set off for their open places. Opening
+    /// with them showing starts a new trip. Reopening during a close, before they came back,
+    /// doesn't: they're still in their open places, and just come back into focus there.
+    @Published private(set) var coverTrip = 0
+    /// The outline is within a few points of the bare notch by then (`NotchMotion`), so the
+    /// closed player grows out without the bare notch sitting there for a beat.
     private static let closedPlayerDelay: TimeInterval = 0.28
-    static let closedPlayerSpring = Animation.spring(response: 0.35, dampingFraction: 0.8)
 
     /// Music is playing (or just paused) as the closed notch shows it. When the music stops
     /// while closed, this stays true until the cover and waveform have faded out, so the pill
@@ -71,8 +63,6 @@ class NotchViewModel: NSObject, ObservableObject {
     }
 
     init(screenUUID: String? = nil) {
-        animation = animationLibrary.animation
-
         super.init()
         
         self.screenUUID = screenUUID
@@ -172,11 +162,10 @@ class NotchViewModel: NSObject, ObservableObject {
 
     func open() {
         if notchState == .closed {
-            openMorphsFromClosedPlayer = !closedPlayerHeld && !closedPlayerGrowing
+            if !closedPlayerHeld && musicShown && !hideOnClosed { coverTrip += 1 }
         }
         closeID += 1
         closedPlayerHeld = false
-        closedPlayerGrowing = false
         style = NotchStyle.current(screenUUID: screenUUID)
         self.notchSize = openNotchSize(style: style)
         self.notchState = .open
@@ -192,12 +181,7 @@ class NotchViewModel: NSObject, ObservableObject {
             closedPlayerHeld = true
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.closedPlayerDelay) { [weak self] in
                 guard let self, self.closeID == id else { return }
-                self.closedPlayerGrowing = true
-                withAnimation(Self.closedPlayerSpring) { self.closedPlayerHeld = false }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
-                    guard let self, self.closeID == id else { return }
-                    self.closedPlayerGrowing = false
-                }
+                self.closedPlayerHeld = false
             }
         }
         style = NotchStyle.current(screenUUID: screenUUID)

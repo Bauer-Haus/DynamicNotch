@@ -25,7 +25,7 @@ struct NotchOpenCloseTests {
         vm.open()
         #expect(vm.notchState == .open)
         #expect(vm.notchSize == openSize(vm))
-        #expect(!vm.closedPlayerHeld && !vm.closedPlayerGrowing)
+        #expect(!vm.closedPlayerHeld)
     }
 
     @Test func closesToTheClosedSize() {
@@ -42,14 +42,9 @@ struct NotchOpenCloseTests {
         vm.open()
         vm.close()
         #expect(vm.closedPlayerHeld)
-        #expect(!vm.closedPlayerGrowing)
 
         try await Task.sleep(for: .milliseconds(400))
         #expect(!vm.closedPlayerHeld)
-        #expect(vm.closedPlayerGrowing)
-
-        try await Task.sleep(for: .milliseconds(700))
-        #expect(!vm.closedPlayerGrowing)
     }
 
     /// Opening again part way through a close: the rest of that close must not run.
@@ -63,7 +58,7 @@ struct NotchOpenCloseTests {
 
         try await Task.sleep(for: .milliseconds(1000))
         #expect(vm.notchState == .open)
-        #expect(!vm.closedPlayerHeld && !vm.closedPlayerGrowing)
+        #expect(!vm.closedPlayerHeld)
         #expect(vm.notchSize == openSize(vm))
     }
 
@@ -82,52 +77,55 @@ struct NotchOpenCloseTests {
         #expect(!vm.closedPlayerHeld)
     }
 
-    @Test func firstOpenMorphsFromTheClosedPlayer() {
+    /// A closed notch with its cover and waveform showing.
+    private func playing() -> NotchViewModel {
         let vm = NotchViewModel()
-        vm.open()
-        #expect(vm.openMorphsFromClosedPlayer)
+        vm.hideOnClosed = false
+        vm.musicChanged(true)
+        return vm
     }
 
-    /// Reopened before the closed player came back: nothing to morph from.
-    @Test func reopenBeforeTheClosedPlayerReturnsDoesNotWait() async throws {
+    @Test func openingSendsTheCoverOnATrip() {
+        let vm = playing()
+        vm.open()
+        #expect(vm.coverTrip == 1)
+    }
+
+    /// No cover on the closed notch, so nothing to move: it fades in at its open place.
+    @Test func openingAnEmptyNotchMovesNoCover() {
         let vm = NotchViewModel()
+        vm.hideOnClosed = false
+        vm.open()
+        #expect(vm.coverTrip == 0)
+    }
+
+    /// Reopened before the closed player came back: the cover is still in its open place.
+    @Test func reopeningMidCloseKeepsTheCoverWhereItIs() async throws {
+        let vm = playing()
         vm.open()
         vm.close()
         try await Task.sleep(for: .milliseconds(100))
         vm.open()
-        #expect(!vm.openMorphsFromClosedPlayer)
+        #expect(vm.coverTrip == 1)
     }
 
-    /// Reopened while the closed player grows out, unlinked: nothing to morph from either.
-    @Test func reopenWhileTheClosedPlayerGrowsDoesNotWait() async throws {
-        let vm = NotchViewModel()
+    /// Reopened once the closed player is back (even still growing): it sets off again.
+    @Test func reopeningAfterTheClosedPlayerIsBackStartsATrip() async throws {
+        let vm = playing()
         vm.open()
         vm.close()
         try await Task.sleep(for: .milliseconds(400))
-        #expect(vm.closedPlayerGrowing)
+        #expect(!vm.closedPlayerHeld)
         vm.open()
-        #expect(!vm.openMorphsFromClosedPlayer)
+        #expect(vm.coverTrip == 2)
     }
 
-    /// Once the close has fully settled, opening morphs again.
-    @Test func reopenAfterTheCloseSettlesMorphs() async throws {
-        let vm = NotchViewModel()
-        vm.open()
-        vm.close()
-        try await Task.sleep(for: .milliseconds(1000))
-        vm.open()
-        #expect(vm.openMorphsFromClosedPlayer)
-    }
-
-    /// Tapping an open notch calls open again; that mustn't change how it opened.
-    @Test func openingWhenOpenKeepsHowItOpened() async throws {
-        let vm = NotchViewModel()
-        vm.open()
-        vm.close()
-        try await Task.sleep(for: .milliseconds(100))
+    /// Tapping an open notch calls open again; that mustn't send the cover off again.
+    @Test func openingWhenOpenStartsNoTrip() {
+        let vm = playing()
         vm.open()
         vm.open()
-        #expect(!vm.openMorphsFromClosedPlayer)
+        #expect(vm.coverTrip == 1)
     }
 
     @Test func closingWhenClosedChangesNothing() {

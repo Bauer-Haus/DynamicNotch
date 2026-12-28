@@ -8,6 +8,7 @@
 //
 
 import CoreGraphics
+import Foundation
 
 struct NotchGeometry {
     var style: NotchStyle
@@ -111,5 +112,98 @@ struct NotchGeometry {
     /// Width of the strip under the closed notch down to the menu bar's bottom.
     var chinWidth: CGFloat {
         showsClosedPlayer ? closedWidth + notchContentSide + waveformWidth + 20 : closedWidth
+    }
+
+    // MARK: - The outline
+
+    /// The closed notch's or pill's width, with the cover and waveform in it or empty.
+    var closedOutlineWidth: CGFloat {
+        guard showsClosedPlayer else {
+            return idleContentWidth + 2 * closedSideInset
+        }
+        return closedPlayerWidth
+    }
+
+    /// Side padding when closed, whether or not it's closed now.
+    private var closedSideInset: CGFloat {
+        isIsland ? IslandSizes.closedSideInset : cornerRadiusInsets.closed.bottom
+    }
+
+    /// The closed width with the cover and waveform in it.
+    var closedPlayerWidth: CGFloat {
+        2 * closedSideInset + closedArtLeading + closedArtSize + closedPlayerMiddleWidth
+            + 2 * Self.closedPlayerSpacing + waveformWidth + closedWaveformTrailing
+    }
+
+    /// The open player's width: Apple's margins, inside the notch's top corners.
+    var openContentWidth: CGFloat {
+        openNotchSize(style: style).width - 2 * openContentInset
+    }
+    private var openContentInset: CGFloat {
+        OpenPlayer.sideInset + (isIsland ? 0 : cornerRadiusInsets.opened.top)
+    }
+
+    /// The outline's size for a player this tall (it depends on the controls chosen).
+    func outlineSize(playerHeight: CGFloat) -> CGSize {
+        if isOpen {
+            return CGSize(width: openNotchSize(style: style).width,
+                          height: openTopInset + playerHeight + OpenPlayer.bottomInset)
+        }
+        return CGSize(width: closedOutlineWidth, height: isIsland ? islandClosedHeight : closedHeight)
+    }
+
+    // MARK: - The cover's and waveform's places
+
+    // Measured from the top centre of the notch. `progress` goes from the closed place (0) to
+    // the open one (1). The closed places hold on to the pill's ends while it grows to size.
+
+    /// The open player's size as the notch opens and closes: it shrinks with the outline, about
+    /// the top centre, so the edges never cut through it from the sides.
+    func openScale(_ pose: NotchPose) -> CGFloat {
+        min(max(pose.width / openNotchSize(style: style).width, 0), 1)
+    }
+
+    func coverFrame(_ progress: CGFloat, pose: NotchPose) -> CGRect {
+        let end = min(pose.width, closedPlayerWidth) / 2
+        let closed = CGRect(
+            x: -end + closedSideInset + closedArtLeading,
+            y: (min(pose.height, closedPlayerHeight) - closedArtSize) / 2,
+            width: closedArtSize, height: closedArtSize)
+        let open = CGRect(
+            x: -openContentWidth / 2, y: openTopInset,
+            width: OpenPlayer.artSize, height: OpenPlayer.artSize)
+        return closed.moved(progress, to: open.scaled(openScale(pose)))
+    }
+
+    func waveformFrame(_ progress: CGFloat, pose: NotchPose) -> CGRect {
+        let end = min(pose.width, closedPlayerWidth) / 2
+        let closed = CGRect(
+            x: end - closedSideInset - closedWaveformTrailing - waveformWidth,
+            y: (min(pose.height, closedPlayerHeight) - waveformHeight) / 2,
+            width: waveformWidth, height: waveformHeight)
+        let side = OpenPlayer.waveformSide(closedHeight: closedHeight)
+        // The island's bars spread across whatever width they're given; this much of a square
+        // gives them the open waveform's usual spacing.
+        let width = isIsland ? side * Self.barsWidthRatio : side
+        let open = CGRect(
+            x: openContentWidth / 2 - side / 2 - width / 2,
+            y: openTopInset + max(0, OpenPlayer.waveformCentre - side / 2),
+            width: width, height: side)
+        return closed.moved(progress, to: open.scaled(openScale(pose)))
+    }
+
+    /// How much of a square the waveform's six bars take up: five pitches and a bar.
+    private static let barsWidthRatio: CGFloat = 5 * 0.167 + 0.106
+}
+
+private extension CGRect {
+    func scaled(_ scale: CGFloat) -> CGRect {
+        CGRect(x: minX * scale, y: minY * scale, width: width * scale, height: height * scale)
+    }
+
+    func moved(_ progress: CGFloat, to other: CGRect) -> CGRect {
+        func between(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * progress }
+        return CGRect(x: between(minX, other.minX), y: between(minY, other.minY),
+                      width: between(width, other.width), height: between(height, other.height))
     }
 }

@@ -50,6 +50,8 @@ enum OpenPlayer {
     static let controlPitch: CGFloat = 75.3
     /// Art top to the island's bottom edge: 136.4 pt.
     static let bottomInset: CGFloat = 12
+    /// Art to controls with a play button in the row, until it's been measured.
+    static let usualHeight: CGFloat = 124
     static let bottomCornerRadius: CGFloat = 36
     /// The press circle behind a control (the iPhone's, sized to these controls).
     static let pressCircle: CGFloat = 50
