@@ -21,19 +21,6 @@ class NotchViewModel: NSObject, ObservableObject {
     
     @Published var hideOnClosed: Bool = true
 
-    /// Like the iPhone's Dynamic Island: a close shrinks the open notch all the way to the bare
-    /// notch first, and only then does the closed player (cover and waveform) grow out of it.
-    /// True while that shrink runs.
-    @Published private(set) var closedPlayerHeld = false
-    private var closeID = 0
-    /// How many times the closed cover and waveform have set off for their open places. Opening
-    /// with them showing starts a new trip. Reopening during a close, before they came back,
-    /// doesn't: they're still in their open places, and just come back into focus there.
-    @Published private(set) var coverTrip = 0
-    /// The outline is within a few points of the bare notch by then (`NotchMotion`), so the
-    /// closed player grows out without the bare notch sitting there for a beat.
-    private static let closedPlayerDelay: TimeInterval = 0.28
-
     /// Music is playing (or just paused) as the closed notch shows it. When the music stops
     /// while closed, this stays true until the cover and waveform have faded out, so the pill
     /// only shrinks once they're gone: removed at once, they showed for a moment in the
@@ -42,6 +29,10 @@ class NotchViewModel: NSObject, ObservableObject {
     /// The closed player's cover and waveform are fading out because the music stopped.
     @Published private(set) var closedPlayerFadingOut = false
     static let closedPlayerFadeOut: TimeInterval = 0.15
+    /// The closed notch has the cover and waveform in it. True from the moment it starts to
+    /// close, so the close goes straight to its final size: it used to shrink to the bare notch
+    /// and then widen again, which left the sides moving after the bottom had finished.
+    var showsClosedPlayer: Bool { notchState == .closed && musicShown && !hideOnClosed }
     private var musicChangeID = 0
 
     @Published var edgeAutoOpenActive: Bool = false
@@ -161,11 +152,6 @@ class NotchViewModel: NSObject, ObservableObject {
     }
 
     func open() {
-        if notchState == .closed {
-            if !closedPlayerHeld && musicShown && !hideOnClosed { coverTrip += 1 }
-        }
-        closeID += 1
-        closedPlayerHeld = false
         style = NotchStyle.current(screenUUID: screenUUID)
         self.notchSize = openNotchSize(style: style)
         self.notchState = .open
@@ -175,15 +161,6 @@ class NotchViewModel: NSObject, ObservableObject {
     }
 
     func close() {
-        if notchState == .open {
-            closeID += 1
-            let id = closeID
-            closedPlayerHeld = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + Self.closedPlayerDelay) { [weak self] in
-                guard let self, self.closeID == id else { return }
-                self.closedPlayerHeld = false
-            }
-        }
         style = NotchStyle.current(screenUUID: screenUUID)
         self.notchSize = getClosedNotchSize(screenUUID: self.screenUUID)
         self.closedNotchSize = self.notchSize

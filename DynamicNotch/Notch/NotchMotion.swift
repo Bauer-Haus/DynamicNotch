@@ -4,7 +4,7 @@
 //
 //  The engine behind every size change of the notch and the island. `NotchPose` is everything
 //  that moves, as one set of numbers; `NotchMotion` is the one curve they all move on. Opening,
-//  closing, the closed player growing out and the pill shrinking are all just a new pose.
+//  closing and the pill growing or shrinking with the music are each just one new pose.
 //
 
 import SwiftUI
@@ -29,14 +29,11 @@ struct NotchPose: Equatable, VectorArithmetic {
     var shadowRadius: CGFloat { get { self[6] } set { self[6] = newValue } }
     /// The whole notch: 0 while the island is hidden.
     var opacity: CGFloat { get { self[7] } set { self[7] = newValue } }
-    /// The open player (title, progress, controls): 0 closed ... 1 in focus.
+    /// How open it is: the title, progress and controls come into focus, and the cover and
+    /// waveform move from their closed places (0) to their open ones (1).
     var player: CGFloat { get { self[8] } set { self[8] = newValue } }
-    /// The cover and waveform, open or closed: 0 on the bare notch ... 1 solid.
+    /// The cover and waveform: 0 on the bare notch ... 1 solid.
     var cover: CGFloat { get { self[9] } set { self[9] = newValue } }
-    /// The cover's and waveform's trips from their closed places to their open ones, counted:
-    /// 3.4 is 40% of the way through the fourth. Counting up means a new trip starts from the
-    /// closed place without anything having to jump back.
-    var trips: CGFloat { get { self[10] } set { self[10] = newValue } }
 
     static var zero: NotchPose { NotchPose() }
     static func + (a: NotchPose, b: NotchPose) -> NotchPose {
@@ -51,11 +48,6 @@ struct NotchPose: Equatable, VectorArithmetic {
     }
     mutating func scale(by factor: Double) { values *= factor }
     var magnitudeSquared: Double { (values * values).sum() }
-
-    /// How far through trip number `trip` the cover is, 0 ... 1.
-    func progress(ofTrip trip: Int) -> CGFloat {
-        min(max(trips - CGFloat(trip - 1), 0), 1)
-    }
 
     /// Fading things in and out: nothing shows for the first and last part of the way, so what's
     /// fading is gone before the outline closes over it.

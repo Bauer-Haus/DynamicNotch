@@ -42,7 +42,7 @@ struct NotchView: View {
         NotchGeometry(
             style: vm.style, isOpen: isOpen,
             closedHeight: vm.effectiveClosedNotchHeight, closedWidth: vm.closedNotchSize.width,
-            showsClosedPlayer: showsClosedPlayer)
+            showsClosedPlayer: vm.showsClosedPlayer)
     }
 
     /// Music is playing, or paused less than the wait interval ago, and the closed player is on.
@@ -73,15 +73,8 @@ struct NotchView: View {
         pose.shadowRadius = isOpen ? OpenPlayer.shadowRadius : 6
         pose.opacity = islandHidden ? 0 : 1
         pose.player = isOpen ? 1 : 0
-        pose.cover = isOpen || showsClosedPlayer ? 1 : 0
-        pose.trips = CGFloat(vm.coverTrip)
+        pose.cover = isOpen || vm.showsClosedPlayer ? 1 : 0
         return pose
-    }
-
-    /// The closed notch shows the cover and waveform: music is playing (or just paused), and
-    /// a close from open has finished shrinking to the bare notch.
-    private var showsClosedPlayer: Bool {
-        !isOpen && !vm.closedPlayerHeld && vm.musicShown && !vm.hideOnClosed
     }
 
     /// A swipe in progress shrinks or grows the notch a little.
@@ -96,10 +89,9 @@ struct NotchView: View {
         ZStack(alignment: .top) {
             VStack(spacing: 0) {
                 NotchStage(
-                    pose: pose, geometry: geometry, trip: vm.coverTrip,
-                    coverIsOpen: isOpen || vm.closedPlayerHeld,
+                    pose: pose, geometry: geometry,
                     showsPlayer: isOpen && !coordinator.firstLaunch,
-                    showsCover: showsClosedPlayer || (isOpen && !coordinator.firstLaunch),
+                    showsCover: vm.showsClosedPlayer || (isOpen && !coordinator.firstLaunch),
                     waveformRests: closedWaveformStillUntilHovered && !isHovering && !isOpen,
                     closedPlayerFadingOut: vm.closedPlayerFadingOut,
                     playerHeight: $playerHeight)

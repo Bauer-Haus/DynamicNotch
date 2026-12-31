@@ -34,11 +34,6 @@ struct NotchMotionTests {
         }
     }
 
-    /// The bare notch is all but reached when the closed player starts growing out of it.
-    @Test func isNearlyThereWhenTheClosedPlayerGrows() {
-        #expect(at(0.28).position > 0.97)
-    }
-
     @Test func reportsItsRealSpeed() {
         for time in stride(from: 0.02, to: NotchMotion.duration - 0.02, by: 0.02) {
             let measured = (at(time + 1e-5, velocity: 3).position - at(time - 1e-5, velocity: 3).position) / 2e-5
@@ -68,15 +63,6 @@ struct NotchMotionTests {
         #expect(abs((now.height - 32) / (168 - 32) - done) < 1e-9)
         #expect(abs((now.bottomRadius - 14) / (36 - 14) - done) < 1e-9)
     }
-
-    @Test func aTripStartsFromTheClosedPlace() {
-        var pose = NotchPose()
-        pose.trips = 3
-        #expect(pose.progress(ofTrip: 3) == 1)
-        #expect(pose.progress(ofTrip: 4) == 0)
-        pose.trips = 3.4
-        #expect(abs(pose.progress(ofTrip: 4) - 0.4) < 1e-9)
-    }
 }
 
 @Suite("Cover and waveform places")
@@ -91,6 +77,7 @@ struct CoverPlaceTests {
         var pose = NotchPose()
         pose.width = size.width
         pose.height = size.height
+        pose.player = g.isOpen ? 1 : 0
         return pose
     }
 
@@ -105,7 +92,7 @@ struct CoverPlaceTests {
 
     @Test func closedIslandPlacesAreApples() {
         let g = geometry(.island)
-        let cover = g.coverFrame(0, pose: pose(g)), waveform = g.waveformFrame(0, pose: pose(g))
+        let cover = g.coverFrame(pose(g)), waveform = g.waveformFrame(pose(g))
         #expect(abs(cover.minX + 133 / 2 - IslandSizes.closedArtInset) < 0.001)
         #expect(abs(133 / 2 - waveform.maxX - IslandSizes.closedWaveformInset) < 0.001)
         #expect(abs(cover.midY - 33 / 2) < 0.001 && abs(waveform.midY - 33 / 2) < 0.001)
@@ -115,35 +102,43 @@ struct CoverPlaceTests {
     @Test(arguments: [NotchStyle.notch, .island, .capsule])
     func openCoverSitsAtTheOpenMargins(style: NotchStyle) {
         let g = geometry(style, open: true)
-        let cover = g.coverFrame(1, pose: pose(g))
+        let cover = g.coverFrame(pose(g))
         #expect(cover.size == MusicPlayerImageSizes.size.opened)
         #expect(cover.minX == -g.openContentWidth / 2 && cover.minY == g.openTopInset)
     }
 
-    /// Neither may poke out of the outline on the way.
-    @Test(arguments: [NotchStyle.notch, .island, .capsule])
-    func theyStayInsideTheOutlineWhileOpening(style: NotchStyle) {
-        let closed = geometry(style), open = geometry(style, open: true)
-        for time in stride(from: 0, through: NotchMotion.duration, by: 1.0 / 120) {
-            let now = NotchMotion.move(from: pose(closed), velocity: .zero, to: pose(open), after: time).position
-            let progress = NotchMotion.move(from: 0.0, velocity: 0.0, to: 1.0, after: time).position
-            let outline = CGRect(x: -now.width / 2, y: 0, width: now.width, height: now.height)
-            #expect(outline.contains(open.coverFrame(progress, pose: now)))
-            #expect(outline.contains(open.waveformFrame(progress, pose: now)))
+    /// Closing with or without music, both sides and the bottom are the same part of the way
+    /// there at every moment, never go past their final place, and land together.
+    @Test(arguments: [NotchStyle.notch, .island, .capsule], [true, false])
+    func allThreeSidesCloseTogether(style: NotchStyle, playing: Bool) {
+        var shut = geometry(style)
+        shut.showsClosedPlayer = playing
+        let from = pose(geometry(style, open: true)), to = pose(shut)
+        var last = 0.0
+        for time in stride(from: 0, through: NotchMotion.duration + 0.01, by: 1.0 / 120) {
+            let now = NotchMotion.move(from: from, velocity: .zero, to: to, after: time).position
+            let side = (from.width - now.width) / (from.width - to.width)
+            let bottom = (from.height - now.height) / (from.height - to.height)
+            #expect(abs(side - bottom) < 1e-9)
+            #expect(side >= last - 1e-12 && side <= 1)
+            last = side
         }
+        #expect(last == 1)
     }
 
-    /// Closing, they stay in their open places and shrink with the outline: the sides used to
-    /// close over the cover before it had faded.
-    @Test(arguments: [NotchStyle.notch, .island, .capsule])
-    func theSidesNeverCutThemWhileClosing(style: NotchStyle) {
+    /// Neither may poke out of the outline on the way, there or back.
+    @Test(arguments: [NotchStyle.notch, .island, .capsule], [true, false])
+    func theyStayInsideTheOutline(style: NotchStyle, playing: Bool) {
+        var shut = geometry(style)
+        shut.showsClosedPlayer = playing
         let open = geometry(style, open: true)
-        var bare = geometry(style)
-        bare.showsClosedPlayer = false
-        for time in stride(from: 0, through: NotchMotion.duration, by: 1.0 / 120) {
-            let now = NotchMotion.move(from: pose(open), velocity: .zero, to: pose(bare), after: time).position
-            #expect(bare.coverFrame(1, pose: now).minX >= -now.width / 2)
-            #expect(bare.waveformFrame(1, pose: now).maxX <= now.width / 2)
+        for (g, from, to) in [(open, pose(shut), pose(open)), (shut, pose(open), pose(shut))] {
+            for time in stride(from: 0, through: NotchMotion.duration, by: 1.0 / 120) {
+                let now = NotchMotion.move(from: from, velocity: .zero, to: to, after: time).position
+                let outline = CGRect(x: -now.width / 2, y: 0, width: now.width, height: now.height)
+                #expect(outline.contains(g.coverFrame(now)))
+                #expect(outline.contains(g.waveformFrame(now)))
+            }
         }
     }
 }

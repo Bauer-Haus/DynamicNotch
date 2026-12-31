@@ -25,7 +25,6 @@ struct NotchOpenCloseTests {
         vm.open()
         #expect(vm.notchState == .open)
         #expect(vm.notchSize == openSize(vm))
-        #expect(!vm.closedPlayerHeld)
     }
 
     @Test func closesToTheClosedSize() {
@@ -36,15 +35,26 @@ struct NotchOpenCloseTests {
         #expect(vm.notchSize == vm.closedNotchSize)
     }
 
-    /// Like the iPhone: the closed player waits for the bare notch, then grows out of it.
-    @Test func closedPlayerWaitsThenGrowsOut() async throws {
+    /// A closed notch with its cover and waveform showing.
+    private func playing() -> NotchViewModel {
         let vm = NotchViewModel()
-        vm.open()
-        vm.close()
-        #expect(vm.closedPlayerHeld)
+        vm.hideOnClosed = false
+        vm.musicChanged(true)
+        return vm
+    }
 
-        try await Task.sleep(for: .milliseconds(400))
-        #expect(!vm.closedPlayerHeld)
+    /// Closing goes straight to the final size: the cover is part of it from the start, and
+    /// nothing changes the size again afterwards.
+    @Test func closingIsOneMove() async throws {
+        let vm = playing()
+        #expect(vm.showsClosedPlayer)
+        vm.open()
+        #expect(!vm.showsClosedPlayer)
+        vm.close()
+        for _ in 0 ..< 8 {
+            #expect(vm.showsClosedPlayer)
+            try await Task.sleep(for: .milliseconds(100))
+        }
     }
 
     /// Opening again part way through a close: the rest of that close must not run.
@@ -54,85 +64,16 @@ struct NotchOpenCloseTests {
         vm.close()
         try await Task.sleep(for: .milliseconds(100))
         vm.open()
-        #expect(!vm.closedPlayerHeld)
 
         try await Task.sleep(for: .milliseconds(1000))
         #expect(vm.notchState == .open)
-        #expect(!vm.closedPlayerHeld)
         #expect(vm.notchSize == openSize(vm))
-    }
-
-    /// Closing twice quickly: only the second close's timers apply.
-    @Test func closingAgainRestartsTheGrowOut() async throws {
-        let vm = NotchViewModel()
-        vm.open()
-        vm.close()
-        try await Task.sleep(for: .milliseconds(200))
-        vm.open()
-        vm.close()
-        try await Task.sleep(for: .milliseconds(150))
-        // 350 ms after the first close but only 150 ms after the second: still held.
-        #expect(vm.closedPlayerHeld)
-        try await Task.sleep(for: .milliseconds(250))
-        #expect(!vm.closedPlayerHeld)
-    }
-
-    /// A closed notch with its cover and waveform showing.
-    private func playing() -> NotchViewModel {
-        let vm = NotchViewModel()
-        vm.hideOnClosed = false
-        vm.musicChanged(true)
-        return vm
-    }
-
-    @Test func openingSendsTheCoverOnATrip() {
-        let vm = playing()
-        vm.open()
-        #expect(vm.coverTrip == 1)
-    }
-
-    /// No cover on the closed notch, so nothing to move: it fades in at its open place.
-    @Test func openingAnEmptyNotchMovesNoCover() {
-        let vm = NotchViewModel()
-        vm.hideOnClosed = false
-        vm.open()
-        #expect(vm.coverTrip == 0)
-    }
-
-    /// Reopened before the closed player came back: the cover is still in its open place.
-    @Test func reopeningMidCloseKeepsTheCoverWhereItIs() async throws {
-        let vm = playing()
-        vm.open()
-        vm.close()
-        try await Task.sleep(for: .milliseconds(100))
-        vm.open()
-        #expect(vm.coverTrip == 1)
-    }
-
-    /// Reopened once the closed player is back (even still growing): it sets off again.
-    @Test func reopeningAfterTheClosedPlayerIsBackStartsATrip() async throws {
-        let vm = playing()
-        vm.open()
-        vm.close()
-        try await Task.sleep(for: .milliseconds(400))
-        #expect(!vm.closedPlayerHeld)
-        vm.open()
-        #expect(vm.coverTrip == 2)
-    }
-
-    /// Tapping an open notch calls open again; that mustn't send the cover off again.
-    @Test func openingWhenOpenStartsNoTrip() {
-        let vm = playing()
-        vm.open()
-        vm.open()
-        #expect(vm.coverTrip == 1)
     }
 
     @Test func closingWhenClosedChangesNothing() {
         let vm = NotchViewModel()
         vm.close()
         #expect(vm.notchState == .closed)
-        #expect(!vm.closedPlayerHeld)
         #expect(vm.notchSize == vm.closedNotchSize)
     }
 

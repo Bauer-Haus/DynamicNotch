@@ -14,10 +14,6 @@ struct NotchStage: View, Animatable {
     var pose: NotchPose
     /// Sizes that don't move: the closed player's places and the open player's.
     let geometry: NotchGeometry
-    /// The number of the cover's current or latest trip from closed to open.
-    let trip: Int
-    /// The cover and waveform sit in their open places: open, or closing to the bare notch.
-    let coverIsOpen: Bool
     let showsPlayer: Bool
     let showsCover: Bool
     let waveformRests: Bool
@@ -73,24 +69,23 @@ struct NotchStage: View, Animatable {
                     .transition(.identity)
             }
 
-            // One cover and one waveform, open and closed: they move, rather than hand over.
+            // One cover and one waveform, open and closed: they move there and back with the outline.
             if showsCover || pose.cover > 0.001 {
-                let progress = coverIsOpen ? pose.progress(ofTrip: trip) : 0
                 let size = MusicPlayerImageSizes.size.opened
-                AlbumArtView(openness: progress)
+                AlbumArtView(openness: geometry.progress(pose))
                     .frame(width: size.width, height: size.height)
-                    .modifier(LeavesWithTheMusic(leaving: closedPlayerFadingOut && !coverIsOpen))
+                    .modifier(LeavesWithTheMusic(leaving: closedPlayerFadingOut && !geometry.isOpen))
                     .animation(nil) { cover in
-                        cover.modifier(Placed(in: geometry.coverFrame(progress, pose: pose), from: size, cover: pose.cover))
+                        cover.modifier(Placed(in: geometry.coverFrame(pose), from: size, cover: pose.cover))
                     }
                     .allowsHitTesting(geometry.isOpen)
                     .transition(.identity)
 
-                let frame = geometry.waveformFrame(progress, pose: pose)
+                let frame = geometry.waveformFrame(pose)
                 AlbumWaveform(width: frame.width, height: frame.height,
                               isResting: waveformRests, fillsWidth: geometry.isIsland)
                     .modifier(OpensVisualizer(vm: vm))
-                    .modifier(LeavesWithTheMusic(leaving: closedPlayerFadingOut && !coverIsOpen))
+                    .modifier(LeavesWithTheMusic(leaving: closedPlayerFadingOut && !geometry.isOpen))
                     .animation(nil) { bars in
                         bars
                             .frame(width: frame.width, height: frame.height)
@@ -143,8 +138,7 @@ private struct Placed: ViewModifier {
                 centre: CGPoint(x: frame.midX, y: frame.midY)))
     }
 
-    /// Has no animatable data, so SwiftUI can't animate it: after a close the cover changes
-    /// from its open place to its closed one while it's clear, and must not be seen to travel.
+    /// Has no animatable data, so SwiftUI can't animate it on top of the pose's own motion.
     private struct Move: GeometryEffect {
         let scale: CGFloat
         let centre: CGPoint
