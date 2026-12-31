@@ -9,8 +9,8 @@
 
 import SwiftUI
 
-/// Everything about the notch that animates, at one instant. It moves as a single vector, so no
-/// part can run ahead of another, and an interrupted move carries on from exactly where it was.
+/// Everything about the notch that animates, at one instant. It moves as a single vector, so an
+/// interrupted move carries on from exactly where it was.
 struct NotchPose: Equatable, VectorArithmetic {
     private var values = SIMD16<Double>()
 
@@ -103,7 +103,32 @@ struct NotchMotion: CustomAnimation {
     }
 
     /// Position and speed `elapsed` seconds after leaving `origin` at `velocity` for `target`.
+    ///
+    /// The notch's bottom edge goes further than its sides (136 pt against 65 on a MacBook), so
+    /// at the same share of the way it always had twice as far left to go, and looked late. It
+    /// gets a stiffer spring, by how much further it has to go, so that all three edges close in
+    /// on their final places together, point for point.
     static func move<V: VectorArithmetic>(from origin: V, velocity: V, to target: V, after elapsed: TimeInterval) -> (position: V, velocity: V) {
+        var now = move(from: origin, velocity: velocity, to: target, after: elapsed, frequency: frequency)
+        if let from = origin as? NotchPose, let to = target as? NotchPose, let speed = velocity as? NotchPose,
+           var position = now.position as? NotchPose, var rate = now.velocity as? NotchPose {
+            let bottom = move(from: Double(from.height), velocity: Double(speed.height), to: Double(to.height),
+                              after: elapsed, frequency: bottomFrequency(from: from, to: to))
+            position.height = bottom.position
+            rate.height = bottom.velocity
+            now = (position as! V, rate as! V)
+        }
+        return now
+    }
+
+    static func bottomFrequency(from: NotchPose, to: NotchPose) -> Double {
+        let side = max(abs(to.width - from.width) / 2, 1), bottom = max(abs(to.height - from.height), 1)
+        return min(max(frequency + 5.4 * log(bottom / side), frequency), 20)
+    }
+
+    private static func move<V: VectorArithmetic>(
+        from origin: V, velocity: V, to target: V, after elapsed: TimeInterval, frequency: Double
+    ) -> (position: V, velocity: V) {
         let t = max(elapsed, 0)
         guard t < duration else { return (target, .zero) }
 

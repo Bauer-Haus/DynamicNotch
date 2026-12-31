@@ -52,7 +52,8 @@ struct NotchMotionTests {
         #expect(landed.position == 0)
     }
 
-    /// All of the pose moves together: every part is the same fraction of the way.
+    /// The pose moves together: apart from the bottom edge, every part is the same share of the
+    /// way there.
     @Test func everyPartOfThePoseMovesTogether() {
         var from = NotchPose(), to = NotchPose()
         (from.width, from.height, from.bottomRadius) = (193, 32, 14)
@@ -60,7 +61,7 @@ struct NotchMotionTests {
         let now = NotchMotion.move(from: from, velocity: .zero, to: to, after: 0.1).position
         let done = (now.width - 193) / (394 - 193)
         #expect(done > 0.2 && done < 0.8)
-        #expect(abs((now.height - 32) / (168 - 32) - done) < 1e-9)
+        #expect((now.height - 32) / (168 - 32) > done)
         #expect(abs((now.bottomRadius - 14) / (36 - 14) - done) < 1e-9)
     }
 }
@@ -107,23 +108,44 @@ struct CoverPlaceTests {
         #expect(cover.minX == -g.openContentWidth / 2 && cover.minY == g.openTopInset)
     }
 
-    /// Closing with or without music, both sides and the bottom are the same part of the way
-    /// there at every moment, never go past their final place, and land together.
+    /// Opening and closing, with or without music: no edge goes past its final place, the bottom
+    /// is never left trailing the sides, and all three land together.
     @Test(arguments: [NotchStyle.notch, .island, .capsule], [true, false])
-    func allThreeSidesCloseTogether(style: NotchStyle, playing: Bool) {
+    func allThreeSidesArriveTogether(style: NotchStyle, playing: Bool) {
         var shut = geometry(style)
         shut.showsClosedPlayer = playing
-        let from = pose(geometry(style, open: true)), to = pose(shut)
-        var last = 0.0
-        for time in stride(from: 0, through: NotchMotion.duration + 0.01, by: 1.0 / 120) {
-            let now = NotchMotion.move(from: from, velocity: .zero, to: to, after: time).position
-            let side = (from.width - now.width) / (from.width - to.width)
-            let bottom = (from.height - now.height) / (from.height - to.height)
-            #expect(abs(side - bottom) < 1e-9)
-            #expect(side >= last - 1e-12 && side <= 1)
-            last = side
+        let open = pose(geometry(style, open: true)), closed = pose(shut)
+        for (from, to) in [(open, closed), (closed, open)] {
+            var last = (side: CGFloat.infinity, bottom: CGFloat.infinity)
+            for time in stride(from: 0, through: NotchMotion.duration + 0.01, by: 1.0 / 120) {
+                let now = NotchMotion.move(from: from, velocity: .zero, to: to, after: time).position
+                let way: CGFloat = to.width > from.width ? 1 : -1
+                let side = (to.width - now.width) / 2 * way, bottom = (to.height - now.height) * way
+                #expect(side >= 0 && bottom >= 0 && side <= last.side && bottom <= last.bottom)
+                // Once the eye can compare them, they have the same few points left to go.
+                if time >= 0.2 { #expect(bottom - side < 3, "at \(time)") }
+                last = (side, bottom)
+            }
+            #expect(last.side == 0 && last.bottom == 0)
         }
-        #expect(last == 1)
+    }
+
+    /// Interrupted, the bottom edge keeps its place and speed too, though its spring changes.
+    @Test func theBottomTurnsRoundSmoothly() {
+        let open = pose(geometry(.notch, open: true)), closed = pose(geometry(.notch))
+        let before = NotchMotion.move(from: closed, velocity: .zero, to: open, after: 0.13)
+        let after = NotchMotion.move(from: before.position, velocity: before.velocity, to: closed, after: 0)
+        #expect(abs(after.position.height - before.position.height) < 1e-9)
+        #expect(abs(after.velocity.height - before.velocity.height) < 1e-6)
+        #expect(before.velocity.height > 0)
+    }
+
+    @Test func aClickMayMoveAsLongAsItEndsOnTheNotch() {
+        let size = CGSize(width: 265, height: 32)
+        #expect(NotchView.isClick(endingAt: CGPoint(x: 130, y: 16), in: size))
+        #expect(NotchView.isClick(endingAt: CGPoint(x: 130, y: 40), in: size))
+        #expect(!NotchView.isClick(endingAt: CGPoint(x: 130, y: 80), in: size))
+        #expect(!NotchView.isClick(endingAt: CGPoint(x: -30, y: 16), in: size))
     }
 
     /// Neither may poke out of the outline on the way, there or back.

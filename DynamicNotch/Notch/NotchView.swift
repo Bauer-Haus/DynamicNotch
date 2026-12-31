@@ -22,6 +22,8 @@ struct NotchView: View {
     @State var isHovering: Bool = false
     @State var gestureProgress: CGFloat = .zero
     @State var haptics: Bool = false
+    /// Whether the notch was closed when the mouse button went down; nil while it's up.
+    @State var pressBeganClosed: Bool?
     /// One track change per swipe, however far it goes.
     @State var mediaSwipeHandled = false
 
@@ -104,12 +106,13 @@ struct NotchView: View {
                         width: pose.width,
                         height: pose.topGap + (pose.height > 0 ? pose.height : 10),
                         alignment: .top)
+                    // macOS sends clicks on fully clear pixels to whatever is behind, but not
+                    // hovering: the gap above the island and the notch's top corners lit up
+                    // under the pointer and then ignored the click. This is just enough to catch it.
+                    .background(Color.black.opacity(!isOpen && pose.height > 0 && !islandHidden ? 0.01 : 0))
                     .contentShape(Rectangle())
                     .onHover { hovering in
                         handleHover(hovering)
-                    }
-                    .onTapGesture {
-                        doOpen()
                     }
                     .conditionalModifier(enableGestures) { view in
                         view
@@ -132,6 +135,13 @@ struct NotchView: View {
                                 handleMediaSwipe(translation: translation, phase: phase, next: false)
                             }
                     }
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { _ in pressBegan() }
+                            .onEnded { press in
+                                pressEnded(at: press.location, in: CGSize(width: pose.width, height: pose.topGap + pose.height))
+                            }
+                    )
                     .onAppear { vm.musicChanged(hasMusic) }
                     .onChange(of: hasMusic) { _, playing in vm.musicChanged(playing) }
                     .onChange(of: vm.notchState) { _, newState in
